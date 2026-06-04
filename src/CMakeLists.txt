@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS
+        main.cpp
+        app_statusLED.cpp
+        bb_statusLED.cpp
+    INCLUDE_DIRS
+        ../include
+    REQUIRES
+        harp_core_esp32
+)
