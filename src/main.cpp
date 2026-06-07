@@ -2,6 +2,7 @@
 #include <freertos/task.h>
 
 #include <esp_log.h>
+#include "bt_log_bridge.h"
 
 #include <core_registers.h>
 #include <harp_c_app.h>
@@ -28,8 +29,8 @@ constexpr uint8_t kTag[] = "HARP_ESP_PD";
 
 // Set true to lock Harp time to an external sync pulse source.
 constexpr bool kEnableUartSync = false;
-constexpr uart_port_t kSyncUartPort = UART_NUM_1;
-constexpr uint8_t kSyncUartRxPin = 4;
+constexpr uart_port_t kSyncUartPort = UART_NUM_2;
+constexpr uint8_t kSyncUartRxPin = 16;
 
 // Keep this low to preserve USB/Harp responsiveness.
 constexpr TickType_t kCoreLoopDelayTicks = 1;
@@ -51,6 +52,14 @@ void core_task(void* /*arg*/)
 
 extern "C" void app_main(void)
 {
+    bt_log_init();
+
+    for (int remaining = 10; remaining > 0; --remaining)
+    {
+        ESP_LOGI("Main", "Starting in %d...", remaining);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+
     ESP_LOGI(kMainLogTag, "app_main start");
 
     StatusLed::init();
