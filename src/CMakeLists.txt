@@ -2,9 +2,18 @@ idf_component_register(
     SRCS
         main.cpp
         app_statusLED.cpp
+        app_detector.cpp
+        app_dispenser.cpp
         bb_statusLED.cpp
+        pd_statusLED.cpp
+        pd_detector.cpp
+        pd_dispenser.cpp
     INCLUDE_DIRS
         ../include
     REQUIRES
         harp_core_esp32
+    PRIV_REQUIRES
+        driver
+        esp32-camera
+        esp-tflite-micro
 )
