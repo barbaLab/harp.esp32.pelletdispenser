@@ -30,6 +30,7 @@ namespace DispenserAppRegs
         {
             HarpCore::send_harp_reply(WRITE_ERROR, address);
         }
+
     } // anonymous
 
     // Register storage
@@ -37,18 +38,6 @@ namespace DispenserAppRegs
         .R_DISPENSE_CMD   = kDefaultCmd,
         .R_DISPENSE_STATE = kDefaultState,
         .R_SPEED          = kDefaultSpeed,
-    };
-
-    RegSpecs specs[REGISTER_COUNT] = {
-        {(uint8_t*)&values.R_DISPENSE_CMD,   sizeof(values.R_DISPENSE_CMD),   U8 },
-        {(uint8_t*)&values.R_DISPENSE_STATE, sizeof(values.R_DISPENSE_STATE), U8 },
-        {(uint8_t*)&values.R_SPEED,          sizeof(values.R_SPEED),          U16},
-    };
-
-    RegFnPair functions[REGISTER_COUNT] = {
-        {&HarpCore::read_reg_generic, &write_dispense_cmd  },
-        {&HarpCore::read_reg_generic, &write_dispense_state},
-        {&HarpCore::read_reg_generic, &write_speed         },
     };
 
     // -----------------------------------------------------------------------
@@ -129,4 +118,19 @@ namespace DispenserAppRegs
         HarpCore::copy_msg_payload_to_register(msg);
         HarpCore::send_harp_reply(WRITE, msg.header.address);
     }
+
+        // Read callbacks
+    void read_dispense_cmd(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_dispense_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_speed(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+
 }

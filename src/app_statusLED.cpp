@@ -28,20 +28,6 @@ namespace StatusLedAppRegs
         .R_FLASH_LED_STATE = kDefaultFlashLedState,
     };
 
-    RegSpecs specs[REGISTER_COUNT] =
-    {
-        {(uint8_t*)&values.R_LED_STATE, sizeof(values.R_LED_STATE), U8},
-        {(uint8_t*)&values.R_LED_MODE, sizeof(values.R_LED_MODE), U8},
-        {(uint8_t*)&values.R_FLASH_LED_STATE, sizeof(values.R_FLASH_LED_STATE), U8},
-    };
-
-    RegFnPair functions[REGISTER_COUNT] =
-    {
-        {&HarpCore::read_reg_generic, &write_led_state},
-        {&HarpCore::read_reg_generic, &write_led_mode},
-        {&HarpCore::read_reg_generic, &write_flash_led_state},
-    };
-
     void reset()
     {
         values.R_LED_STATE = kDefaultLedState;
@@ -120,6 +106,20 @@ namespace StatusLedAppRegs
         HarpCore::copy_msg_payload_to_register(msg);
         FlashLed::set_state(values.R_FLASH_LED_STATE == 1);
         HarpCore::send_harp_reply(WRITE, msg.header.address);
+    }
+
+    // ---------------------------------------------------------------------------
+    void read_led_mode(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_led_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_flash_led_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
     }
 }
 

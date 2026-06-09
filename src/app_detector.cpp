@@ -40,22 +40,6 @@ namespace DetectorAppRegs
         .R_AUTO_DETECT    = kDefaultAutoDetect,
     };
 
-    RegSpecs specs[REGISTER_COUNT] = {
-        {(uint8_t*)&values.R_DETECT_CMD,     sizeof(values.R_DETECT_CMD),     U8   },
-        {(uint8_t*)&values.R_PELLET_STATE,   sizeof(values.R_PELLET_STATE),   U8   },
-        {(uint8_t*)&values.R_CONFIDENCE,     sizeof(values.R_CONFIDENCE),     FLOAT},
-        {(uint8_t*)&values.R_BG_CAPTURE_CMD, sizeof(values.R_BG_CAPTURE_CMD), U8   },
-        {(uint8_t*)&values.R_AUTO_DETECT,    sizeof(values.R_AUTO_DETECT),    U8   },
-    };
-
-    RegFnPair functions[REGISTER_COUNT] = {
-        {&HarpCore::read_reg_generic, &write_detect_cmd    },
-        {&HarpCore::read_reg_generic, &write_pellet_state  },
-        {&HarpCore::read_reg_generic, &write_confidence    },
-        {&HarpCore::read_reg_generic, &write_bg_capture_cmd},
-        {&HarpCore::read_reg_generic, &write_auto_detect   },
-    };
-
     // -----------------------------------------------------------------------
     void reset()
     {
@@ -156,4 +140,26 @@ namespace DetectorAppRegs
         HarpCore::copy_msg_payload_to_register(msg);
         HarpCore::send_harp_reply(WRITE, msg.header.address);
     }
+
+    void read_detect_cmd    (uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_pellet_state  (uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_confidence    (uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_bg_capture_cmd(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_auto_detect   (uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+
 }
