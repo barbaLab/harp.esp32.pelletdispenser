@@ -1,133 +1,101 @@
-#!/usr/bin/env python3
-"""Wired tests for board LED controls.
+"""Pytest integration tests for board LED controls over USB CDC.
 
-Board behavior under test:
-- REG_LED_MODE controls StatusLed mode (Off/On/Auto/Blink/Fault).
+Board behaviour under test
+--------------------------
+- REG_LED_MODE  controls StatusLed mode (Off / On / Auto / Blink / Fault).
 - REG_LED_STATE is mirrored by firmware as current status LED state.
 - REG_FLASH_LED_STATE directly controls the flash LED GPIO state.
+
+Run::
+
+    pytest test/wired/test_led_controls.py --hardware
 """
-
 import time
-import os
 
+import pytest
 
-def default_usb_port() -> str:
-    return "/dev/ttyACM0" if os.name == "posix" else "COM10"
+from harp.serial.device import Device
 
-
-USB_PORT = os.getenv("HARP_USB_PORT", default_usb_port())
-
-
-# App register base from core_registers.h:
-# CORE_EXTENSION_START_ADDRESS=32, CORE_EXTENSION_REG_COUNT=5 -> APP_REG_START=37.
-APP_REG_START = 37
-REG_LED_STATE = APP_REG_START + 0
-REG_LED_MODE = APP_REG_START + 1
+# App register base: CORE_EXTENSION_START=32, COUNT=5 → APP_REG_START=37
+APP_REG_START     = 37
+REG_LED_STATE     = APP_REG_START + 0
+REG_LED_MODE      = APP_REG_START + 1
 REG_FLASH_LED_STATE = APP_REG_START + 2
 
-MODE_OFF = 0
-MODE_ON = 1
-MODE_AUTO = 2
+MODE_OFF   = 0
+MODE_ON    = 1
+MODE_AUTO  = 2
 MODE_BLINK = 3
 MODE_FAULT = 4
 
-
-def _assert_u8_value(value: int, expected: int, label: str) -> None:
-    if value != expected:
-        raise AssertionError(f"{label}: expected {expected}, got {value}")
+pytestmark = pytest.mark.hardware
 
 
-def _assert_reply_ok(reply, label: str) -> None:
-    if getattr(reply, "is_error", False):
-        raise AssertionError(f"{label}: write returned error reply")
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
 
-
-def _assert_reply_error(reply, label: str) -> None:
-    if not getattr(reply, "is_error", False):
-        raise AssertionError(f"{label}: expected error reply")
-
-
-def run_test_wired() -> dict:
-    """Validate board LED controls over USB CDC (wired Harp transport)."""
-    from harp.serial.device import Device
-
-    device = Device(USB_PORT, "ibl.bin")
-    results = {}
+@pytest.fixture(autouse=True)
+def reset_leds(wired_device: Device):
+    """Ensure LEDs are off before and after each test."""
+    wired_device.write_u8(REG_LED_MODE, MODE_OFF)
+    wired_device.write_u8(REG_LED_STATE, 0)
+    wired_device.write_u8(REG_FLASH_LED_STATE, 0)
+    time.sleep(0.05)
+    yield
     try:
-        # Ensure known start state.
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_OFF), "wired LED_MODE=OFF")
-        _assert_reply_ok(device.write_u8(REG_LED_STATE, 0), "wired LED_STATE=0")
-        _assert_reply_ok(device.write_u8(REG_FLASH_LED_STATE, 0), "wired FLASH_LED_STATE=0")
-        time.sleep(0.1)
-
-        # Status LED direct ON/OFF write (also updates mode internally).
-        _assert_reply_ok(device.write_u8(REG_LED_STATE, 1), "wired LED_STATE=1")
-        led_on = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(led_on, 1, "wired LED_STATE after ON")
-
-        _assert_reply_ok(device.write_u8(REG_LED_STATE, 0), "wired LED_STATE=0")
-        led_off = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(led_off, 0, "wired LED_STATE after OFF")
-
-        # Board-specific mode behavior: OFF->0 and ON/AUTO/BLINK/FAULT -> 1.
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_OFF), "wired LED_MODE=OFF")
-        mode_off_state = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(mode_off_state, 0, "wired LED_STATE after MODE_OFF")
-
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_ON), "wired LED_MODE=ON")
-        mode_on_state = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(mode_on_state, 1, "wired LED_STATE after MODE_ON")
-
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_AUTO), "wired LED_MODE=AUTO")
-        mode_auto_state = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(mode_auto_state, 1, "wired LED_STATE after MODE_AUTO")
-
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_BLINK), "wired LED_MODE=BLINK")
-        mode_blink_state = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(mode_blink_state, 1, "wired LED_STATE after MODE_BLINK")
-
-        _assert_reply_ok(device.write_u8(REG_LED_MODE, MODE_FAULT), "wired LED_MODE=FAULT")
-        mode_fault_state = int(device.read_u8(REG_LED_STATE).payload)
-        _assert_u8_value(mode_fault_state, 1, "wired LED_STATE after MODE_FAULT")
-
-        # Invalid mode must be rejected by firmware write handler.
-        invalid_mode_reply = device.write_u8(REG_LED_MODE, 5)
-        _assert_reply_error(invalid_mode_reply, "wired LED_MODE invalid")
-
-        # Flash LED direct ON/OFF control.
-        _assert_reply_ok(device.write_u8(REG_FLASH_LED_STATE, 1), "wired FLASH_LED_STATE=1")
-        flash_on = int(device.read_u8(REG_FLASH_LED_STATE).payload)
-        _assert_u8_value(flash_on, 1, "wired FLASH_LED_STATE after ON")
-
-        _assert_reply_ok(device.write_u8(REG_FLASH_LED_STATE, 0), "wired FLASH_LED_STATE=0")
-        flash_off = int(device.read_u8(REG_FLASH_LED_STATE).payload)
-        _assert_u8_value(flash_off, 0, "wired FLASH_LED_STATE after OFF")
-
-        results = {
-            "transport": "wired",
-            "usb_port": USB_PORT,
-            "status_led": {"on": led_on, "off": led_off},
-            "status_led_by_mode": {
-                "off": mode_off_state,
-                "on": mode_on_state,
-                "auto": mode_auto_state,
-                "blink": mode_blink_state,
-                "fault": mode_fault_state,
-            },
-            "flash_led": {"on": flash_on, "off": flash_off},
-            "pass": True,
-        }
-        print("Wired LED control test PASS")
-        print(results)
-        return results
-    finally:
-        try:
-            device.write_u8(REG_LED_STATE, 0)
-            device.write_u8(REG_FLASH_LED_STATE, 0)
-        except Exception:
-            pass
-        device.disconnect()
+        wired_device.write_u8(REG_LED_STATE, 0)
+        wired_device.write_u8(REG_FLASH_LED_STATE, 0)
+    except Exception:
+        pass
 
 
-if __name__ == "__main__":
-    run_test_wired()
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+def test_status_led_on_off(wired_device: Device) -> None:
+    """Write 1 / 0 to REG_LED_STATE and verify the read-back value."""
+    reply = wired_device.write_u8(REG_LED_STATE, 1)
+    assert not reply.is_error, "write REG_LED_STATE=1 returned error"
+    assert int(wired_device.read_u8(REG_LED_STATE).payload) == 1
+
+    reply = wired_device.write_u8(REG_LED_STATE, 0)
+    assert not reply.is_error, "write REG_LED_STATE=0 returned error"
+    assert int(wired_device.read_u8(REG_LED_STATE).payload) == 0
+
+
+@pytest.mark.parametrize("mode,expected_state", [
+    (MODE_OFF,   0),
+    (MODE_ON,    1),
+    (MODE_AUTO,  1),
+    (MODE_BLINK, 1),
+    (MODE_FAULT, 1),
+])
+def test_led_mode_sets_state(
+    wired_device: Device, mode: int, expected_state: int
+) -> None:
+    """Each LED mode must set REG_LED_STATE to the documented value."""
+    reply = wired_device.write_u8(REG_LED_MODE, mode)
+    assert not reply.is_error, f"write REG_LED_MODE={mode} returned error"
+    actual = int(wired_device.read_u8(REG_LED_STATE).payload)
+    assert actual == expected_state, (
+        f"LED mode {mode}: expected LED_STATE={expected_state}, got {actual}"
+    )
+
+
+def test_led_mode_invalid_rejected(wired_device: Device) -> None:
+    """Firmware must reject an out-of-range LED mode value."""
+    reply = wired_device.write_u8(REG_LED_MODE, 5)
+    assert reply.is_error, "expected error reply for invalid LED mode 5"
+
+
+def test_flash_led_on_off(wired_device: Device) -> None:
+    """Write 1 / 0 to REG_FLASH_LED_STATE and verify round-trip."""
+    reply = wired_device.write_u8(REG_FLASH_LED_STATE, 1)
+    assert not reply.is_error, "write FLASH_LED_STATE=1 returned error"
+    assert int(wired_device.read_u8(REG_FLASH_LED_STATE).payload) == 1
+
+    reply = wired_device.write_u8(REG_FLASH_LED_STATE, 0)
+    assert not reply.is_error, "write FLASH_LED_STATE=0 returned error"
+    assert int(wired_device.read_u8(REG_FLASH_LED_STATE).payload) == 0

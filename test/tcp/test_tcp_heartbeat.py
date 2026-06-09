@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """TCP heartbeat test."""
 
+import pytest
+
 from . import tcp_test_config as cfg
 from .harp_tcp_test_utils import (
     HEARTBEAT_EN_BIT,
@@ -15,7 +17,8 @@ from .harp_tcp_test_utils import (
 )
 
 
-def run_test() -> list[float]:
+@pytest.mark.hardware
+def test_heartbeat() -> None:
     cfg.assert_configured()
 
     def _setup_usb() -> None:
@@ -35,27 +38,21 @@ def run_test() -> list[float]:
         setup_cb=_setup_usb,
     )
 
-    intervals = []
     with connection as client:
         ctrl = OP_MODE_ACTIVE | (1 << HEARTBEAT_EN_BIT)
         reply = client.write_u8(REG_OPERATION_CTRL, ctrl)
-        if reply.is_error:
-            raise AssertionError("Failed to set OPERATION_CTRL for heartbeat")
+        assert not reply.is_error, "Failed to set OPERATION_CTRL for heartbeat"
 
         client.drain(0.1)
 
-        timestamps_us = []
+        timestamps_us: list[float] = []
         for _ in range(cfg.HEARTBEAT_COUNT):
             msg = recv_reply(client.sock, timeout=cfg.HEARTBEAT_TIMEOUT_S)
-            if msg.msg_type != MSG_EVENT:
-                raise AssertionError(f"Expected EVENT, got 0x{msg.msg_type:02X}")
-            if msg.address != REG_HEARTBEAT:
-                raise AssertionError(f"Expected heartbeat at reg {REG_HEARTBEAT}, got {msg.address}")
-            if msg.ts_us is None:
-                raise AssertionError("Expected timestamp in heartbeat")
+            assert msg.msg_type == MSG_EVENT, f"Expected EVENT, got 0x{msg.msg_type:02X}"
+            assert msg.address == REG_HEARTBEAT, f"Expected heartbeat at reg {REG_HEARTBEAT}, got {msg.address}"
+            assert msg.ts_us is not None, "Expected timestamp in heartbeat"
             heartbeat = msg.payload_u16()
-            if (heartbeat & 0x01) == 0:
-                raise AssertionError(f"Expected IS_ACTIVE bit in heartbeat payload, got 0x{heartbeat:04X}")
+            assert heartbeat & 0x01, f"Expected IS_ACTIVE bit in heartbeat payload, got 0x{heartbeat:04X}"
             timestamps_us.append(msg.ts_us)
 
         intervals = [
@@ -63,16 +60,7 @@ def run_test() -> list[float]:
             for i in range(len(timestamps_us) - 1)
         ]
         for iv in intervals:
-            if not (0.8 <= iv <= 1.5):
-                raise AssertionError(f"Heartbeat interval out of range: {iv:.3f}s")
+            assert 0.8 <= iv <= 1.5, f"Heartbeat interval out of range: {iv:.3f}s"
 
         client.write_u8(REG_OPERATION_CTRL, OP_MODE_STANDBY)
         client.drain(0.1)
-
-    print("Heartbeat test PASS")
-    print({"intervals_s": intervals})
-    return intervals
-
-
-if __name__ == "__main__":
-    run_test()

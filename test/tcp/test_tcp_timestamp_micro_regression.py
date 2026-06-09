@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression test for TIMESTAMP_MICRO read-only behavior."""
 
+import pytest
+
 from . import tcp_test_config as cfg
 from .harp_tcp_test_utils import (
     REG_TIMESTAMP_MICRO,
@@ -10,7 +12,8 @@ from .harp_tcp_test_utils import (
 )
 
 
-def run_test() -> dict:
+@pytest.mark.hardware
+def test_timestamp_micro_regression() -> None:
     cfg.assert_configured()
 
     def _setup_usb() -> None:
@@ -31,45 +34,20 @@ def run_test() -> dict:
     )
 
     set_seconds = 3_000_000_000
-    set_micro_raw = 10_000  # 10_000 << 5 = 320_000 us
+    set_micro_raw = 10_000
 
     with connection as client:
-        write_sec = client.write_u32(REG_TIMESTAMP_SECOND, set_seconds)
-        if write_sec.is_error:
-            raise AssertionError("Failed to write TIMESTAMP_SECOND")
-
-        write_micro = client.write_u16(REG_TIMESTAMP_MICRO, set_micro_raw)
-        if not write_micro.is_error:
-            raise AssertionError("TIMESTAMP_MICRO write should return WRITE_ERROR (read-only)")
+        assert not client.write_u32(REG_TIMESTAMP_SECOND, set_seconds).is_error, "Failed to write TIMESTAMP_SECOND"
+        assert client.write_u16(REG_TIMESTAMP_MICRO, set_micro_raw).is_error, "TIMESTAMP_MICRO write should return WRITE_ERROR (read-only)"
 
         read_sec = client.read_reg(REG_TIMESTAMP_SECOND)
-        if read_sec.is_error:
-            raise AssertionError("Failed to read TIMESTAMP_SECOND")
+        assert not read_sec.is_error, "Failed to read TIMESTAMP_SECOND after rejected write"
         after_seconds = read_sec.payload_u32()
 
         read_micro = client.read_reg(REG_TIMESTAMP_MICRO)
-        if read_micro.is_error:
-            raise AssertionError("Failed to read TIMESTAMP_MICRO")
+        assert not read_micro.is_error, "Failed to read TIMESTAMP_MICRO"
         after_micro_raw = read_micro.payload_u16()
 
-    if after_seconds < 1_000_000_000:
-        raise AssertionError(
-            f"TIMESTAMP_SECOND collapsed unexpectedly after rejected TIMESTAMP_MICRO write: {after_seconds}"
-        )
-
-    if not (0 <= after_micro_raw <= 31_249):
-        raise AssertionError(f"TIMESTAMP_MICRO out of valid raw range: {after_micro_raw}")
-
-    result = {
-        "set_seconds": set_seconds,
-        "after_seconds": after_seconds,
-        "set_micro_raw": set_micro_raw,
-        "after_micro_raw": after_micro_raw,
-    }
-    print("Timestamp micro read-only regression test PASS")
-    print(result)
-    return result
-
-
-if __name__ == "__main__":
-    run_test()
+    assert after_seconds >= 1_000_000_000, f"TIMESTAMP_SECOND collapsed unexpectedly after rejected write: {after_seconds}"
+    assert 0 <= after_micro_raw <= 31_249, f"TIMESTAMP_MICRO out of valid raw range: {after_micro_raw}"
+    print(f"after_seconds={after_seconds}, after_micro_raw={after_micro_raw}")
