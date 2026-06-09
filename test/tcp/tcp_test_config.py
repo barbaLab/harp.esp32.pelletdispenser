@@ -12,7 +12,7 @@ LISTEN_IP = "0.0.0.0"
 LISTEN_PORT = 9999
 
 # Use the host LAN IP that the ESP should connect back to.
-SERVER_IP = "CHANGE_ME_SERVER_IP"
+SERVER_IP = "192.168.0.181"
 SERVER_PORT = 9999
 
 USB_PORT = default_usb_port()

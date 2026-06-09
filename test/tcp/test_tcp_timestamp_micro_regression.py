@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regression test for TIMESTAMP_MICRO read-only behavior."""
 
-import tcp_test_config as cfg
-from harp_tcp_test_utils import (
+from . import tcp_test_config as cfg
+from .harp_tcp_test_utils import (
     REG_TIMESTAMP_MICRO,
     REG_TIMESTAMP_SECOND,
     accept_harp_connection,

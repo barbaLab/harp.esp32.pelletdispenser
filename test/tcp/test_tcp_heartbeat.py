@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """TCP heartbeat test."""
 
-import tcp_test_config as cfg
-from harp_tcp_test_utils import (
+from . import tcp_test_config as cfg
+from .harp_tcp_test_utils import (
     HEARTBEAT_EN_BIT,
     MSG_EVENT,
     OP_MODE_ACTIVE,

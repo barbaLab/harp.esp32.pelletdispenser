@@ -5,8 +5,10 @@
 .vscode/ipch
 
 managed_components/
-.venv/
-test/_pytest_cache/
-test/__pycache__/
 
+test/tcp/_pytest_cache/
+test/tcp/__pycache__/
+test/wired/_pytest_cache/
+test/wired/__pycache__/
 *.bin
+pelletdispenser/

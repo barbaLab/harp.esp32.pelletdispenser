@@ -7,8 +7,8 @@ Asserts that a partial TCP frame in progress does not block a full USB command.
 import socket
 import time
 
-import tcp_test_config as cfg
-from harp_tcp_test_utils import (
+from . import tcp_test_config as cfg
+from .harp_tcp_test_utils import (
     REG_WHO_AM_I,
     accept_harp_connection,
     build_read,

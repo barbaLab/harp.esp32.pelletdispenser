@@ -4,8 +4,8 @@
 import statistics
 import time
 
-import tcp_test_config as cfg
-from harp_tcp_test_utils import (
+from . import tcp_test_config as cfg
+from .harp_tcp_test_utils import (
     REG_WHO_AM_I,
     accept_harp_connection,
     configure_network_over_usb,

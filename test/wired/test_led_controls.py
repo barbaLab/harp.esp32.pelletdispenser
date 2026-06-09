@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wired and TCP tests for board LED controls.
+"""Wired tests for board LED controls.
 
 Board behavior under test:
 - REG_LED_MODE controls StatusLed mode (Off/On/Auto/Blink/Fault).
@@ -8,12 +8,14 @@ Board behavior under test:
 """
 
 import time
+import os
 
-import tcp_test_config as cfg
-from harp_tcp_test_utils import (
-    accept_harp_connection,
-    configure_network_over_usb,
-)
+
+def default_usb_port() -> str:
+    return "/dev/ttyACM0" if os.name == "posix" else "COM10"
+
+
+USB_PORT = os.getenv("HARP_USB_PORT", default_usb_port())
 
 
 # App register base from core_registers.h:
@@ -49,7 +51,7 @@ def run_test_wired() -> dict:
     """Validate board LED controls over USB CDC (wired Harp transport)."""
     from harp.serial.device import Device
 
-    device = Device(cfg.USB_PORT, "ibl.bin")
+    device = Device(USB_PORT, "ibl.bin")
     results = {}
     try:
         # Ensure known start state.
@@ -103,7 +105,7 @@ def run_test_wired() -> dict:
 
         results = {
             "transport": "wired",
-            "usb_port": cfg.USB_PORT,
+            "usb_port": USB_PORT,
             "status_led": {"on": led_on, "off": led_off},
             "status_led_by_mode": {
                 "off": mode_off_state,
@@ -127,96 +129,5 @@ def run_test_wired() -> dict:
         device.disconnect()
 
 
-def run_test_tcp() -> dict:
-    """Validate board LED controls over TCP Harp transport."""
-    cfg.assert_configured()
-
-    def _setup_usb() -> None:
-        configure_network_over_usb(
-            usb_port=cfg.USB_PORT,
-            ssid=cfg.WIFI_SSID,
-            password=cfg.WIFI_PASSWORD,
-            server_ip=cfg.SERVER_IP,
-            server_port=cfg.SERVER_PORT,
-            post_usb_wait=cfg.POST_USB_WAIT_S,
-        )
-
-    connection, _peer = accept_harp_connection(
-        listen_ip=cfg.LISTEN_IP,
-        listen_port=cfg.LISTEN_PORT,
-        accept_timeout=cfg.ACCEPT_TIMEOUT_S,
-        setup_cb=_setup_usb,
-    )
-
-    with connection as client:
-        # Ensure known start state.
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_OFF), "tcp LED_MODE=OFF")
-        _assert_reply_ok(client.write_u8(REG_LED_STATE, 0), "tcp LED_STATE=0")
-        _assert_reply_ok(client.write_u8(REG_FLASH_LED_STATE, 0), "tcp FLASH_LED_STATE=0")
-
-        # Status LED direct ON/OFF write (also updates mode internally).
-        _assert_reply_ok(client.write_u8(REG_LED_STATE, 1), "tcp LED_STATE=1")
-        led_on = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(led_on, 1, "tcp LED_STATE after ON")
-
-        _assert_reply_ok(client.write_u8(REG_LED_STATE, 0), "tcp LED_STATE=0")
-        led_off = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(led_off, 0, "tcp LED_STATE after OFF")
-
-        # Board-specific mode behavior: OFF->0 and ON/AUTO/BLINK/FAULT -> 1.
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_OFF), "tcp LED_MODE=OFF")
-        mode_off_state = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(mode_off_state, 0, "tcp LED_STATE after MODE_OFF")
-
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_ON), "tcp LED_MODE=ON")
-        mode_on_state = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(mode_on_state, 1, "tcp LED_STATE after MODE_ON")
-
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_AUTO), "tcp LED_MODE=AUTO")
-        mode_auto_state = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(mode_auto_state, 1, "tcp LED_STATE after MODE_AUTO")
-
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_BLINK), "tcp LED_MODE=BLINK")
-        mode_blink_state = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(mode_blink_state, 1, "tcp LED_STATE after MODE_BLINK")
-
-        _assert_reply_ok(client.write_u8(REG_LED_MODE, MODE_FAULT), "tcp LED_MODE=FAULT")
-        mode_fault_state = client.read_reg(REG_LED_STATE).payload_u8()
-        _assert_u8_value(mode_fault_state, 1, "tcp LED_STATE after MODE_FAULT")
-
-        # Invalid mode must be rejected by firmware write handler.
-        invalid_mode_reply = client.write_u8(REG_LED_MODE, 5)
-        _assert_reply_error(invalid_mode_reply, "tcp LED_MODE invalid")
-
-        # Flash LED direct ON/OFF control.
-        _assert_reply_ok(client.write_u8(REG_FLASH_LED_STATE, 1), "tcp FLASH_LED_STATE=1")
-        flash_on = client.read_reg(REG_FLASH_LED_STATE).payload_u8()
-        _assert_u8_value(flash_on, 1, "tcp FLASH_LED_STATE after ON")
-
-        _assert_reply_ok(client.write_u8(REG_FLASH_LED_STATE, 0), "tcp FLASH_LED_STATE=0")
-        flash_off = client.read_reg(REG_FLASH_LED_STATE).payload_u8()
-        _assert_u8_value(flash_off, 0, "tcp FLASH_LED_STATE after OFF")
-
-        results = {
-            "transport": "tcp",
-            "listen": f"{cfg.LISTEN_IP}:{cfg.LISTEN_PORT}",
-            "server": f"{cfg.SERVER_IP}:{cfg.SERVER_PORT}",
-            "status_led": {"on": led_on, "off": led_off},
-            "status_led_by_mode": {
-                "off": mode_off_state,
-                "on": mode_on_state,
-                "auto": mode_auto_state,
-                "blink": mode_blink_state,
-                "fault": mode_fault_state,
-            },
-            "flash_led": {"on": flash_on, "off": flash_off},
-            "pass": True,
-        }
-        print("TCP LED control test PASS")
-        print(results)
-        return results
-
-
 if __name__ == "__main__":
-    # run_test_wired()
-    run_test_tcp()
+    run_test_wired()

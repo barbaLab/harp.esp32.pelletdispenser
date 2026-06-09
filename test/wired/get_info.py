@@ -14,7 +14,7 @@ import os
 if os.name == 'posix': # check for Linux.
     device = Device("/dev/ttyACM0", "ibl.bin")
 else: # assume Windows.
-    device = Device("COM5", "ibl.bin")
+    device = Device("COM10", "ibl.bin")
 device.info()                           # Display device's info on screen
 # dump registers.
 #print("Register dump:")
