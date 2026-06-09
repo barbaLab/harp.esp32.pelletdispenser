@@ -4,7 +4,6 @@ idf_component_register(
         app_statusLED.cpp
         app_detector.cpp
         app_dispenser.cpp
-        bb_statusLED.cpp
         pd_statusLED.cpp
         pd_detector.cpp
         pd_dispenser.cpp

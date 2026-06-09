@@ -20,7 +20,7 @@
  */
 
 #ifndef DETECTOR_REG_BASE_OFFSET
-#define DETECTOR_REG_BASE_OFFSET 0
+#define DETECTOR_REG_BASE_OFFSET 6 // immediately after StatusLedAppRegs and DispenserAppRegs
 #endif
 
 namespace DetectorAppRegs
@@ -39,6 +39,13 @@ namespace DetectorAppRegs
 
     constexpr size_t REGISTER_COUNT = 5;
 
+#define DETECTOR_REGISTER_LIST(X, NS)                                                               \
+    X(NS, values.R_DETECT_CMD,      reg_type_t::U8,     read_detect_cmd, write_detect_cmd)          \
+    X(NS, values.R_PELLET_STATE,    reg_type_t::U8,     read_pellet_state, write_pellet_state)      \
+    X(NS, values.R_CONFIDENCE,      reg_type_t::Float,    read_confidence, write_confidence)          \
+    X(NS, values.R_BG_CAPTURE_CMD,  reg_type_t::U8,     read_bg_capture_cmd, write_bg_capture_cmd)  \
+    X(NS, values.R_AUTO_DETECT,     reg_type_t::U8,    read_auto_detect, write_auto_detect)
+
 #pragma pack(push, 1)
     struct RegValues {
         volatile uint8_t  R_DETECT_CMD;
@@ -49,9 +56,7 @@ namespace DetectorAppRegs
     };
 #pragma pack(pop)
 
-    extern RegValues  values;
-    extern RegSpecs   specs[REGISTER_COUNT];
-    extern RegFnPair  functions[REGISTER_COUNT];
+    extern RegValues values;
 
     /**
      * @brief Trigger a detection run immediately (called by update() or externally).
@@ -65,6 +70,7 @@ namespace DetectorAppRegs
      */
     void on_dispense_complete();
 
+    void init();
     void update();
     void reset();
 
@@ -73,4 +79,11 @@ namespace DetectorAppRegs
     void write_confidence    (msg_t& msg);   // RO — always WRITE_ERROR
     void write_bg_capture_cmd(msg_t& msg);
     void write_auto_detect   (msg_t& msg);
+
+    void read_detect_cmd    (uint8_t address);
+    void read_pellet_state  (uint8_t address);   // RO — always WRITE_ERROR
+    void read_confidence    (uint8_t address);   // RO — always WRITE_ERROR
+    void read_bg_capture_cmd(uint8_t address);
+    void read_auto_detect   (uint8_t address);
+
 }

@@ -30,6 +30,7 @@ namespace DispenserAppRegs
         {
             HarpCore::send_harp_reply(WRITE_ERROR, address);
         }
+
     } // anonymous
 
     // Register storage
@@ -129,4 +130,19 @@ namespace DispenserAppRegs
         HarpCore::copy_msg_payload_to_register(msg);
         HarpCore::send_harp_reply(WRITE, msg.header.address);
     }
+
+        // Read callbacks
+    void read_dispense_cmd(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_dispense_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_speed(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+
 }

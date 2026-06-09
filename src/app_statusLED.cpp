@@ -121,5 +121,19 @@ namespace StatusLedAppRegs
         FlashLed::set_state(values.R_FLASH_LED_STATE == 1);
         HarpCore::send_harp_reply(WRITE, msg.header.address);
     }
+
+    // ---------------------------------------------------------------------------
+    void read_led_mode(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_led_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
+    void read_flash_led_state(uint8_t address)
+    {
+        HarpCApp::read_reg_generic(address);
+    }
 }
 

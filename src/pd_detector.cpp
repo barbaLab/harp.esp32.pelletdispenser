@@ -1,4 +1,5 @@
 #include "pd_detector.h"
+#include "pd_detector_model.h"
 
 #include <cstring>
 #include <cmath>
@@ -10,15 +11,13 @@
 #include "esp_camera.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_psram.h"
 
 // TFLite Micro
-#include "tensorflow/lite/micro/all_ops_resolver.h"
+#include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/schema/schema_generated.h"
-
-// Embedded model — keep the same symbol names used in the test firmware
-extern const uint8_t detectorModel[];
-extern const uint32_t detectorModelLen;
 
 // ---------------------------------------------------------------------------
 // Camera hardware config  (AI-Thinker ESP32-CAM)
@@ -28,20 +27,38 @@ namespace {
 constexpr char kTag[] = "pd_detector";
 
 // ---------- Camera ----------
-static const camera_config_t kCamConfig = {
-    .pin_pwdn  = 32, .pin_reset = -1, .pin_xclk = 0,
-    .pin_sscb_sda = 26, .pin_sscb_scl = 27,
-    .pin_d7 = 35, .pin_d6 = 34, .pin_d5 = 39, .pin_d4 = 36,
-    .pin_d3 = 21, .pin_d2 = 19, .pin_d1 = 18, .pin_d0 = 5,
-    .pin_vsync = 25, .pin_href = 23, .pin_pclk = 22,
-    .xclk_freq_hz = 20000000,
-    .ledc_timer   = LEDC_TIMER_0,
-    .ledc_channel = LEDC_CHANNEL_0,
-    .pixel_format = PIXFORMAT_GRAYSCALE,
-    .frame_size   = FRAMESIZE_QQVGA,          // 160×120
-    .fb_count     = 1,
-    .fb_location  = CAMERA_FB_IN_PSRAM,       // falls back to DRAM if no PSRAM
-    .grab_mode    = CAMERA_GRAB_LATEST,
+static const camera_config_t CAMERA_CONFIG = {
+  .pin_pwdn       = 32,
+  .pin_reset      = -1,
+  .pin_xclk       = 0,
+  .pin_sscb_sda   = 26,
+  .pin_sscb_scl   = 27,
+
+  .pin_d7         = 35,
+  .pin_d6         = 34,
+  .pin_d5         = 39,
+  .pin_d4         = 36,
+  .pin_d3         = 21,
+  .pin_d2         = 19,
+  .pin_d1         = 18,
+  .pin_d0         = 5,
+  .pin_vsync      = 25,
+  .pin_href       = 23,
+  .pin_pclk       = 22,
+
+  .xclk_freq_hz   = 20000000,
+  .ledc_timer     = LEDC_TIMER_0,
+  .ledc_channel   = LEDC_CHANNEL_0,
+
+  .pixel_format   = PIXFORMAT_GRAYSCALE,
+  .frame_size     = FRAMESIZE_QQVGA,
+
+  .jpeg_quality  = 12, 
+  .fb_count       = 1,
+  .fb_location    = esp_psram_is_initialized() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
+  .grab_mode       = CAMERA_GRAB_LATEST,
+
+  .sccb_i2c_port  = 0
 };
 
 // ---------- TFLite ----------
@@ -52,7 +69,7 @@ constexpr uint8_t kBgDiffThreshold = 100;
 uint8_t* g_tensor_arena    = nullptr;
 uint8_t* g_model_buf       = nullptr;
 
-tflite::AllOpsResolver g_ops_resolver;
+static tflite::MicroMutableOpResolver<1> g_ops_resolver;
 const tflite::Model*   g_model       = nullptr;
 tflite::MicroInterpreter* g_interp   = nullptr;
 TfLiteTensor* g_input_tensor         = nullptr;
@@ -86,7 +103,7 @@ bool alloc_tflite_buffers()
             ? (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
             : (MALLOC_CAP_SPIRAM   | MALLOC_CAP_8BIT);
 
-        if (attempt == 1 && !psramFound()) {
+        if (attempt == 1 && !esp_psram_is_initialized()) {
             ESP_LOGE(kTag, "DRAM allocation failed, no PSRAM available");
             return false;
         }
@@ -190,6 +207,7 @@ uint8_t* crop_roi(const uint8_t* src, uint16_t sw, uint16_t sh,
     return out;
 }
 
+
 } // anonymous namespace
 
 // ---------------------------------------------------------------------------
@@ -200,7 +218,7 @@ namespace Detector {
 void init()
 {
     // Camera
-    esp_err_t err = esp_camera_init(&kCamConfig);
+    esp_err_t err = esp_camera_init(&CAMERA_CONFIG);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "camera init failed: 0x%x", err);
         return;
