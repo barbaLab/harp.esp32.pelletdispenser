@@ -40,18 +40,6 @@ namespace DispenserAppRegs
         .R_SPEED          = kDefaultSpeed,
     };
 
-    RegSpecs specs[REGISTER_COUNT] = {
-        {(uint8_t*)&values.R_DISPENSE_CMD,   sizeof(values.R_DISPENSE_CMD),   U8 },
-        {(uint8_t*)&values.R_DISPENSE_STATE, sizeof(values.R_DISPENSE_STATE), U8 },
-        {(uint8_t*)&values.R_SPEED,          sizeof(values.R_SPEED),          U16},
-    };
-
-    RegFnPair functions[REGISTER_COUNT] = {
-        {&HarpCore::read_reg_generic, &write_dispense_cmd  },
-        {&HarpCore::read_reg_generic, &write_dispense_state},
-        {&HarpCore::read_reg_generic, &write_speed         },
-    };
-
     // -----------------------------------------------------------------------
     void reset()
     {

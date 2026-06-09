@@ -28,20 +28,6 @@ namespace StatusLedAppRegs
         .R_FLASH_LED_STATE = kDefaultFlashLedState,
     };
 
-    RegSpecs specs[REGISTER_COUNT] =
-    {
-        {(uint8_t*)&values.R_LED_STATE, sizeof(values.R_LED_STATE), U8},
-        {(uint8_t*)&values.R_LED_MODE, sizeof(values.R_LED_MODE), U8},
-        {(uint8_t*)&values.R_FLASH_LED_STATE, sizeof(values.R_FLASH_LED_STATE), U8},
-    };
-
-    RegFnPair functions[REGISTER_COUNT] =
-    {
-        {&HarpCore::read_reg_generic, &write_led_state},
-        {&HarpCore::read_reg_generic, &write_led_mode},
-        {&HarpCore::read_reg_generic, &write_flash_led_state},
-    };
-
     void reset()
     {
         values.R_LED_STATE = kDefaultLedState;

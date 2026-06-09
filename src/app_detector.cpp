@@ -40,22 +40,6 @@ namespace DetectorAppRegs
         .R_AUTO_DETECT    = kDefaultAutoDetect,
     };
 
-    RegSpecs specs[REGISTER_COUNT] = {
-        {(uint8_t*)&values.R_DETECT_CMD,     sizeof(values.R_DETECT_CMD),     U8   },
-        {(uint8_t*)&values.R_PELLET_STATE,   sizeof(values.R_PELLET_STATE),   U8   },
-        {(uint8_t*)&values.R_CONFIDENCE,     sizeof(values.R_CONFIDENCE),     Float},
-        {(uint8_t*)&values.R_BG_CAPTURE_CMD, sizeof(values.R_BG_CAPTURE_CMD), U8   },
-        {(uint8_t*)&values.R_AUTO_DETECT,    sizeof(values.R_AUTO_DETECT),    U8   },
-    };
-
-    RegFnPair functions[REGISTER_COUNT] = {
-        {&HarpCore::read_reg_generic, &write_detect_cmd    },
-        {&HarpCore::read_reg_generic, &write_pellet_state  },
-        {&HarpCore::read_reg_generic, &write_confidence    },
-        {&HarpCore::read_reg_generic, &write_bg_capture_cmd},
-        {&HarpCore::read_reg_generic, &write_auto_detect   },
-    };
-
     // -----------------------------------------------------------------------
     void reset()
     {
