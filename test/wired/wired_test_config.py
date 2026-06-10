@@ -21,6 +21,9 @@ _DEFAULTS = {
     "detector_settle_time_s": 0.4,
     "led_settle_time_s": 0.1,
     "reply_speed_median_limit_ms": 50.0,
+    "rtt_requests": 10000,
+    "heartbeat_count": 5,
+    "heartbeat_timeout_s": 4.0,
 }
 
 
@@ -44,6 +47,6 @@ DISPENSE_IDLE_TIMEOUT_S = float(_cfg["dispense_idle_timeout_s"])
 DETECTOR_SETTLE_TIME_S = float(_cfg["detector_settle_time_s"])
 LED_SETTLE_TIME_S = float(_cfg["led_settle_time_s"])
 REPLY_SPEED_MEDIAN_LIMIT_MS = float(_cfg["reply_speed_median_limit_ms"])
-HEARTBEAT_COUNT = float(_cfg["heartbeat_count"])
-REPLY_SPEED_REQUESTS = float(_cfg["rtt_requests"])
+HEARTBEAT_COUNT = int(_cfg["heartbeat_count"])
+REPLY_SPEED_REQUESTS = int(_cfg["rtt_requests"])
 HEARTBEAT_TIMEOUT_S = float(_cfg["heartbeat_timeout_s"])

@@ -26,14 +26,14 @@ namespace
 {
 
     constexpr char kMainLogTag[] = "main";
-    constexpr uint16_t kWhoAmI = 0x0570; // TODO: assign final Harp device ID
+    constexpr uint16_t kWhoAmI = 0x4; // TODO: assign final Harp device ID
     constexpr uint8_t kHwVersionMajor = 1;
     constexpr uint8_t kHwVersionMinor = 0;
     constexpr uint8_t kAssemblyVersion = 1;
     constexpr uint8_t kFwVersionMajor = 0;
     constexpr uint8_t kFwVersionMinor = 1;
     constexpr uint16_t kSerialNumber = 1;
-    constexpr char kDeviceName[] = "harp.esp32.pelletdispenser";
+    constexpr char kDeviceName[] = "harp esp32 pdispenser";
     constexpr uint8_t kTag[] = "HARP_ESP_PD";
 
     // UART time-sync
@@ -121,7 +121,7 @@ extern "C" void app_main(void)
     bt_log_init();
 
     // Short boot delay — useful for USB enumeration / logging capture
-    for (int remaining = 3; remaining > 0; --remaining)
+    for (int remaining = 10; remaining > 0; --remaining)
     {
         ESP_LOGI(kMainLogTag, "Starting in %d...", remaining);
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -201,6 +201,7 @@ extern "C" void app_main(void)
         for (;;)
             vTaskDelay(portMAX_DELAY);
     }
+
 
     vTaskDelete(nullptr);
 }

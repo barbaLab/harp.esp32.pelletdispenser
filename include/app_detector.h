@@ -81,8 +81,8 @@ namespace DetectorAppRegs
     void write_auto_detect   (msg_t& msg);
 
     void read_detect_cmd    (uint8_t address);
-    void read_pellet_state  (uint8_t address);   // RO — always WRITE_ERROR
-    void read_confidence    (uint8_t address);   // RO — always WRITE_ERROR
+    void read_pellet_state  (uint8_t address);
+    void read_confidence    (uint8_t address);
     void read_bg_capture_cmd(uint8_t address);
     void read_auto_detect   (uint8_t address);
 

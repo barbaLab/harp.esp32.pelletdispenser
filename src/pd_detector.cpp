@@ -62,14 +62,13 @@ static const camera_config_t CAMERA_CONFIG = {
 };
 
 // ---------- TFLite ----------
-constexpr int kTensorArenaSize = 50000;
+constexpr int kTensorArenaSize = 50 * 1024;
 constexpr size_t kRoiSize = 48;
 constexpr uint8_t kBgDiffThreshold = 100;
 
 uint8_t* g_tensor_arena    = nullptr;
-uint8_t* g_model_buf       = nullptr;
 
-static tflite::MicroMutableOpResolver<1> g_ops_resolver;
+static tflite::MicroMutableOpResolver<10> g_ops_resolver;
 const tflite::Model*   g_model       = nullptr;
 tflite::MicroInterpreter* g_interp   = nullptr;
 TfLiteTensor* g_input_tensor         = nullptr;
@@ -97,29 +96,25 @@ bool g_has_prev_centroid = false;
 
 bool alloc_tflite_buffers()
 {
-    // Try internal DRAM first, then PSRAM
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        uint32_t caps = (attempt == 0)
-            ? (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
-            : (MALLOC_CAP_SPIRAM   | MALLOC_CAP_8BIT);
 
-        if (attempt == 1 && !esp_psram_is_initialized()) {
-            ESP_LOGE(kTag, "DRAM allocation failed, no PSRAM available");
-            return false;
-        }
+    uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 
-        g_tensor_arena = static_cast<uint8_t*>(heap_caps_malloc(kTensorArenaSize, caps));
-        g_model_buf    = static_cast<uint8_t*>(heap_caps_malloc(detectorModelLen,  caps));
-
-        if (g_tensor_arena && g_model_buf) {
-            memcpy(g_model_buf, detectorModel, detectorModelLen);
-            ESP_LOGI(kTag, "TFLite buffers in %s", attempt == 0 ? "DRAM" : "PSRAM");
-            return true;
-        }
-
-        heap_caps_free(g_tensor_arena); g_tensor_arena = nullptr;
-        heap_caps_free(g_model_buf);    g_model_buf    = nullptr;
+    if (!esp_psram_is_initialized())
+    {
+        ESP_LOGE(kTag, "PSRAM not available");
+        return false;
     }
+
+    g_tensor_arena = static_cast<uint8_t *>(heap_caps_malloc(kTensorArenaSize, caps));
+
+    if (g_tensor_arena)
+    {
+        // No need to copy model data since it's already in the model buffer
+        ESP_LOGI(kTag, "Tensor arena allocated in PSRAM, size=%d", kTensorArenaSize);
+        return true;
+    }
+
+    ESP_LOGE(kTag, "PSRAM arena allocation failed");
     return false;
 }
 
@@ -223,6 +218,15 @@ void init()
         ESP_LOGE(kTag, "camera init failed: 0x%x", err);
         return;
     }
+    else{
+        ESP_LOGI(kTag, "camera init ok");
+    }
+
+
+    // log memory stats after camera init, to help with debugging OOM issues
+    ESP_LOGI(kTag, "Free DRAM: %u, largest DRAM block: %u",
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 
     // TFLite
     if (!alloc_tflite_buffers()) {
@@ -230,18 +234,46 @@ void init()
         return;
     }
 
-    g_model = tflite::GetModel(g_model_buf);
+    g_model = tflite::GetModel(detectorModel);
     if (!g_model || g_model->version() != TFLITE_SCHEMA_VERSION) {
         ESP_LOGE(kTag, "model schema mismatch");
         return;
     }
+    ESP_LOGD(kTag, "model loaded, size=%u bytes", static_cast<unsigned>(detectorModelLen));
+
+    // Note: the model only uses a subset of operators, so we only need to register those.
+    g_ops_resolver.AddDepthwiseConv2D();
+    g_ops_resolver.AddConv2D();
+    g_ops_resolver.AddMean();
+    g_ops_resolver.AddFullyConnected();
+    g_ops_resolver.AddSoftmax();
+    g_ops_resolver.AddReshape();
+    g_ops_resolver.AddAveragePool2D();
+    g_ops_resolver.AddMaxPool2D();
+    g_ops_resolver.AddQuantize();
+    g_ops_resolver.AddDequantize();
 
     g_interp = new (std::nothrow) tflite::MicroInterpreter(
         g_model, g_ops_resolver, g_tensor_arena, kTensorArenaSize);
-    if (!g_interp || g_interp->AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(kTag, "tensor allocation failed");
+    if (!g_interp)
+    {
+        ESP_LOGE(kTag, "MicroInterpreter allocation failed");
+        release_buffers();
         return;
     }
+    ESP_LOGD(kTag, "MicroInterpreter created");
+
+    TfLiteStatus alloc = g_interp->AllocateTensors();
+    if (alloc != kTfLiteOk)
+    {
+        ESP_LOGE(kTag, "AllocateTensors() failed");
+        // delete g_interp;
+        // g_interp = nullptr;
+        // release_buffers();
+        return;
+    }
+
+    ESP_LOGI(kTag, "arena used = %d", g_interp->arena_used_bytes());
 
     g_input_tensor  = g_interp->input(0);
     g_output_tensor = g_interp->output(0);
@@ -271,6 +303,11 @@ bool has_background()
 PelletState run_detection(float& confidence)
 {
     confidence = 0.0f;
+    if (!g_interp || !g_input_tensor || !g_output_tensor)
+    {
+        ESP_LOGE(kTag, "TFLite interpreter not initialized");
+        return PelletState::Unknown;
+    }
 
     // --- capture image ---
     delete[] g_image_buf; g_image_buf = nullptr; g_image_size = 0;

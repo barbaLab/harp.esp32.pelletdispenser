@@ -12,6 +12,19 @@ from .harp_wired_test_utils import open_device
 
 from harp.serial.device import Device
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Register wired-transport CLI options."""
+    parser.addoption(
+        "--usb-port",
+        action="store",
+        default=None,
+        metavar="PORT",
+        help=(
+            "Override the USB CDC serial port for wired hardware tests. "
+            "Defaults to HARP_USB_PORT env var or wired_test_config.USB_PORT "
+            f"(currently: {cfg.USB_PORT})."
+        ),
+    )
 
 @pytest.fixture(scope="session")
 def usb_port(request: pytest.FixtureRequest) -> str:
