@@ -192,10 +192,18 @@ uint8_t* crop_roi(const uint8_t* src, uint16_t sw, uint16_t sh,
     const int32_t half = roi / 2;
     for (int y = 0; y < roi; ++y) {
         int32_t sy = static_cast<int32_t>(c[1]) + y - half;
-        sy = sy < 0 ? 0 : (sy >= sh ? sh - 1 : sy);
+        if (sy < 0 || sy >= sh) {
+            // out-of-bounds, return nullptr to indicate ROI unavailable
+            // fallback to previous centroid if available
+            return nullptr;
+        }
         for (int x = 0; x < roi; ++x) {
             int32_t sx = static_cast<int32_t>(c[0]) + x - half;
-            sx = sx < 0 ? 0 : (sx >= sw ? sw - 1 : sx);
+            if (sx < 0 || sx >= sw) {
+                // out-of-bounds, return nullptr to indicate ROI unavailable
+                // fallback to previous centroid if available
+                return nullptr;
+            }
             out[y * roi + x] = src[static_cast<size_t>(sy) * sw + sx];
         }
     }

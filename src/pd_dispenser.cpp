@@ -10,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "pd_detector.h"
+
 // ---------------------------------------------------------------------------
 // Hardware constants  — adjust for your PCB layout
 // ---------------------------------------------------------------------------
@@ -24,7 +26,8 @@ constexpr gpio_num_t kServoGpio  = GPIO_NUM_14;
 constexpr ledc_timer_t   kLedcTimer   = LEDC_TIMER_1;
 constexpr ledc_channel_t kLedcChannel = LEDC_CHANNEL_1;
 constexpr uint32_t       kPwmFreqHz   = 50;
-constexpr ledc_timer_bit_t kPwmResolution = LEDC_TIMER_14_BIT; // 16383 counts @ 50Hz
+constexpr ledc_timer_bit_t kPwmResolution = LEDC_TIMER_16_BIT; // 65,535 counts @ 50Hz
+constexpr uint16_t bg_deg = 5; // degrees within which to capture background
 
 // Pulse widths (µs)  —  map angle→duty
 constexpr uint32_t kPulseMinUs  = 500;   // 0°
@@ -35,14 +38,14 @@ constexpr float kHomeAngle      = 92.0f;
 constexpr float kDispenseAngle  =  1.0f;
 
 // Motion controller tick rate (ms)
-constexpr TickType_t kUpdateIntervalTicks = pdMS_TO_TICKS(20);
+constexpr TickType_t kUpdateIntervalTicks = pdMS_TO_TICKS(30);
 
 // ---------------------------------------------------------------------------
 // Internal state
 // ---------------------------------------------------------------------------
 std::atomic<float>  g_current_angle{kHomeAngle};
 std::atomic<float>  g_target_angle {kHomeAngle};
-std::atomic<float>  g_speed_dps   {90.0f};    // degrees/second
+std::atomic<float>  g_speed_dps   {5.0f};    // degrees/second
 std::atomic<bool>   g_busy        {false};
 
 TickType_t g_last_tick = 0;
@@ -108,22 +111,22 @@ void init()
              static_cast<int>(kServoGpio), kHomeAngle);
 }
 
-void dispense(uint16_t speed_deg_per_sec)
+void dispense(uint16_t speed_deg_per_sec, uint8_t target_deg)
 {
     if (speed_deg_per_sec == 0) speed_deg_per_sec = 360;
     g_speed_dps.store(static_cast<float>(speed_deg_per_sec), std::memory_order_relaxed);
-    g_target_angle.store(kDispenseAngle, std::memory_order_relaxed);
+    g_target_angle.store(static_cast<float>(target_deg), std::memory_order_relaxed);
     g_busy.store(true, std::memory_order_relaxed);
-    ESP_LOGI(kTag, "dispense → target=%.1f° speed=%u°/s", kDispenseAngle, speed_deg_per_sec);
+    ESP_LOGI(kTag, "dispense → target=%.1f° speed=%u°/s", static_cast<float>(target_deg), speed_deg_per_sec);
 }
 
-void reset_to_home(uint16_t speed_deg_per_sec)
+void reset_to_home(uint16_t speed_deg_per_sec, uint8_t target_deg)
 {
     if (speed_deg_per_sec == 0) speed_deg_per_sec = 360;
     g_speed_dps.store(static_cast<float>(speed_deg_per_sec), std::memory_order_relaxed);
-    g_target_angle.store(kHomeAngle, std::memory_order_relaxed);
+    g_target_angle.store(static_cast<float>(target_deg), std::memory_order_relaxed);
     g_busy.store(true, std::memory_order_relaxed);
-    ESP_LOGI(kTag, "reset_to_home → target=%.1f° speed=%u°/s", kHomeAngle, speed_deg_per_sec);
+    ESP_LOGI(kTag, "reset_to_home → target=%.1f° speed=%u°/s", static_cast<float>(target_deg), speed_deg_per_sec);
 }
 
 void update()
@@ -131,25 +134,39 @@ void update()
     if (!g_busy.load(std::memory_order_relaxed))
         return;
 
+    if (g_last_tick == 0) {
+        g_last_tick = xTaskGetTickCount();
+        return; // skip update on first call to avoid large elapsed time
+    }
     const TickType_t now = xTaskGetTickCount();
     const TickType_t elapsed_ticks = now - g_last_tick;
+    if (elapsed_ticks < kUpdateIntervalTicks)
+        return; // not time for an update yet
     g_last_tick = now;
 
-    const float dt_s = static_cast<float>(elapsed_ticks) * portTICK_PERIOD_MS / 1000.0f;
-    const float max_step = g_speed_dps.load(std::memory_order_relaxed) * dt_s;
+    const float dt_s = pdTICKS_TO_MS(elapsed_ticks) / 1000.0f;
+    const float step_deg = g_speed_dps.load(std::memory_order_relaxed) * dt_s;
 
     float current = g_current_angle.load(std::memory_order_relaxed);
     const float target = g_target_angle.load(std::memory_order_relaxed);
     const float diff   = target - current;
 
-    if (std::fabs(diff) <= max_step)
+    if (std::fabs(diff) <= bg_deg && !Detector::has_background())
     {
+        Detector::capture_background();
+    }
+
+    if (std::fabs(diff) <= step_deg)
+    {
+        ESP_LOGD(kTag, "moving... current=%.1f° target=%.1f°, diff=%.1f°", current, target, diff);
         current = target;
         g_busy.store(false, std::memory_order_relaxed);
+        g_last_tick = 0; // reset tick to avoid large dt on next command
     }
     else
     {
-        current += (diff > 0.0f ? 1.0f : -1.0f) * max_step;
+        current += (diff > 0.0f ? 1.0f : -1.0f) * step_deg;
+        ESP_LOGD(kTag, "moving... current=%.1f° target=%.1f°, diff=%.1f°", current, target, diff);
     }
 
     apply_angle(current);

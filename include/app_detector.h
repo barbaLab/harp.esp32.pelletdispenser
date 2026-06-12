@@ -20,7 +20,7 @@
  */
 
 #ifndef DETECTOR_REG_BASE_OFFSET
-#define DETECTOR_REG_BASE_OFFSET 6 // immediately after StatusLedAppRegs and DispenserAppRegs
+#define DETECTOR_REG_BASE_OFFSET 5 // immediately after StatusLedAppRegs and DispenserAppRegs
 #endif
 
 namespace DetectorAppRegs
@@ -51,7 +51,7 @@ namespace DetectorAppRegs
         volatile uint8_t  R_DETECT_CMD;
         volatile uint8_t  R_PELLET_STATE;
         volatile float    R_CONFIDENCE;
-        volatile uint8_t  R_BG_CAPTURE_CMD;
+        volatile uint8_t  R_BG_CAPTURE_CMD; // to be removed
         volatile uint8_t  R_AUTO_DETECT;
     };
 #pragma pack(pop)
