@@ -58,7 +58,7 @@ static const camera_config_t CAMERA_CONFIG = {
 
   .jpeg_quality  = 12, 
   .fb_count       = 1,
-  .fb_location    = esp_psram_is_initialized() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM,
+  .fb_location    = esp_psram_is_initialized() ? CAMERA_FB_IN_DRAM : CAMERA_FB_IN_PSRAM,
   .grab_mode       = CAMERA_GRAB_LATEST,
 
   .sccb_i2c_port  = 0
@@ -97,11 +97,11 @@ bool g_has_prev_centroid = false;
 // Internal helpers  (ported directly from test firmware)
 // ---------------------------------------------------------------------------
 
-uint8_t* alloc_8bit_buffer(size_t size)
+uint8_t* alloc_8bit_buffer(size_t size, bool in_psram = true)
 {
     if (size == 0) return nullptr;
     uint8_t* p = nullptr;
-    if (esp_psram_is_initialized()) {
+    if (in_psram && esp_psram_is_initialized()) {
         p = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         if (p) return p;
     }
@@ -126,7 +126,6 @@ void log_heap(const char* where)
         heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
         heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 }
-
 
 bool alloc_tflite_buffers()
 {
@@ -164,108 +163,79 @@ size_t tensor_element_count(const TfLiteTensor* t)
     return n;
 }
 
+bool ensure_image_buffer(uint8_t*& buf, size_t& buf_size, size_t size)
+{
+    if (buf && buf_size == size) return true;
+
+    free_8bit_buffer(buf);
+    buf = alloc_8bit_buffer(size, false);
+    if (!buf) {
+        buf_size = 0;
+        return false;
+    }
+
+    buf_size = size;
+    return true;
+}
+
 // Capture two frames (first frame is often stale — hardware quirk)
 bool capture_frame(uint8_t*& out, size_t& out_size, uint16_t& w, uint16_t& h)
 {
-    ESP_LOGD(kTag, "capture_frame: start");
-    camera_fb_t* fb = esp_camera_fb_get();
-    ESP_LOGD(kTag, "capture_frame: got fb #1=%p", fb);
-    if (!fb) { 
-        ESP_LOGE(kTag, "frame grab #1 failed"); 
-        return false; 
+camera_fb_t* fb = esp_camera_fb_get();
+    if (!fb) {
+        ESP_LOGE(kTag, "frame grab #1 failed");
+        return false;
     }
     esp_camera_fb_return(fb);
 
+    // Eventually we can skip this if the first frame is acceptable
     fb = esp_camera_fb_get();
-    ESP_LOGD(kTag, "capture_frame: got fb #2=%p", fb);
-    if (!fb) { 
-        ESP_LOGE(kTag, "frame grab #2 failed"); 
-        return false; 
+    if (!fb) {
+        ESP_LOGE(kTag, "frame grab #2 failed");
+        return false;
     }
 
     w = static_cast<uint16_t>(fb->width);
     h = static_cast<uint16_t>(fb->height);
     out_size = static_cast<size_t>(w) * h;
-    ESP_LOGD(kTag, "capture_frame: dims=%ux%u size=%u", w, h, (unsigned)out_size);
 
-    out = alloc_8bit_buffer(out_size);
-    if (!out) {
+    if (!ensure_image_buffer(g_image_buf, g_image_size, out_size))
+    {
         esp_camera_fb_return(fb);
         ESP_LOGE(kTag, "frame alloc failed");
         return false;
     }
-    memcpy(out, fb->buf, out_size);
-    ESP_LOGD(kTag, "capture_frame: memcpy done");
-
+    memcpy(g_image_buf, fb->buf, out_size);
     esp_camera_fb_return(fb);
-    ESP_LOGD(kTag, "capture_frame: end");
+
+    out = g_image_buf;
+    out_size = g_image_size;
     return true;
 }
 
-// Background subtraction — absolute pixel difference thresholded to 0
-uint8_t* subtract_background(const uint8_t* img, const uint8_t* bg, size_t sz, uint8_t thr)
+bool fill_input_tensor_from_roi(TfLiteTensor* input, const uint8_t* src, uint16_t sw, uint16_t sh, const std::array<uint16_t, 2>& c, int roi)
 {
-    if (!img || !bg || sz == 0) return nullptr;
-    uint8_t* out = alloc_8bit_buffer(sz);
-    if (!out)
-        return nullptr;
-
-    for (size_t i = 0; i < sz; ++i) {
-        const uint8_t d = (img[i] > bg[i]) ? (img[i] - bg[i]) : (bg[i] - img[i]);
-        out[i] = (d > thr) ? d : 0;
-    }
-    return out;
-}
-
-// Weighted centroid (intensity-weighted centre of mass)
-std::array<uint16_t, 2> compute_centroid(
-    const uint8_t* t, size_t /*sz*/, uint16_t w, uint16_t h)
-{
-    uint64_t sx = 0, sy = 0, sw = 0;
-    for (uint16_t y = 0; y < h; ++y)
-        for (uint16_t x = 0; x < w; ++x) {
-            const uint8_t v = t[static_cast<size_t>(y) * w + x];
-            sx += static_cast<uint64_t>(x) * v;
-            sy += static_cast<uint64_t>(y) * v;
-            sw += v;
-        }
-    if (sw == 0)
-        return {static_cast<uint16_t>(w / 2), static_cast<uint16_t>(h / 2)};
-    return {static_cast<uint16_t>(sx / sw), static_cast<uint16_t>(sy / sw)};
-}
-
-// Crop a square ROI centred at (cx, cy) from the source image
-uint8_t* crop_roi(const uint8_t* src, uint16_t sw, uint16_t sh,
-                  const std::array<uint16_t, 2>& c, int roi)
-{
-    if (!src || sw == 0 || sh == 0) return nullptr;
-    uint8_t* out = alloc_8bit_buffer(roi * roi);
-    if (!out) 
-        return nullptr;
+    if (!input || !src || sw == 0 || sh == 0) return false;
+    if (input->type != kTfLiteInt8) return false;
 
     const int32_t half = roi / 2;
+
     for (int y = 0; y < roi; ++y) {
-        int32_t sy = static_cast<int32_t>(c[1]) + y - half;
-        if (sy < 0 || sy >= sh) {
-            // out-of-bounds, return nullptr to indicate ROI unavailable
-            // fallback to previous centroid if available
-            free_8bit_buffer(out);
-            return nullptr;
-        }
+        const int32_t sy = static_cast<int32_t>(c[1]) + y - half;
+        if (sy < 0 || sy >= sh) return false;
+
         for (int x = 0; x < roi; ++x) {
-            int32_t sx = static_cast<int32_t>(c[0]) + x - half;
-            if (sx < 0 || sx >= sw) {
-                // out-of-bounds, return nullptr to indicate ROI unavailable
-                // fallback to previous centroid if available
-                free_8bit_buffer(out);
-                return nullptr;
-            }
-            out[y * roi + x] = src[static_cast<size_t>(sy) * sw + sx];
+            const int32_t sx = static_cast<int32_t>(c[0]) + x - half;
+            if (sx < 0 || sx >= sw) return false;
+
+            const uint8_t px = src[static_cast<size_t>(sy) * sw + sx];
+            input->data.int8[y * roi + x] =
+                static_cast<int8_t>(static_cast<int>(px) - 128);
         }
     }
-    return out;
-}
 
+    return true;
+}
 
 } // anonymous namespace
 
@@ -356,8 +326,7 @@ void init()
 
 bool capture_background()
 {
-    free_8bit_buffer(g_bg_buf);
-    g_bg_buf = nullptr; g_bg_size = 0; g_has_background = false;
+    g_has_background = false;
 
     uint16_t w = 0, h = 0;
     if (!capture_frame(g_bg_buf, g_bg_size, w, h)) return false;
@@ -372,89 +341,84 @@ bool has_background()
     return g_has_background;
 }
 
+std::array<uint16_t, 2> compute_centroid_from_diff(const uint8_t *img, const uint8_t *bg, uint16_t w, uint16_t h, uint8_t thr)
+{
+    uint64_t sx = 0, sy = 0, sw = 0;
+
+    for (uint16_t y = 0; y < h; ++y) {
+        const size_t row = static_cast<size_t>(y) * w;
+        for (uint16_t x = 0; x < w; ++x) {
+            const uint8_t a = img[row + x];
+            const uint8_t b = bg[row + x];
+            const uint8_t d = (a > b) ? (a - b) : (b - a);
+            if (d > thr) {
+                sx += static_cast<uint64_t>(x) * d;
+                sy += static_cast<uint64_t>(y) * d;
+                sw += d;
+            }
+        }
+    }
+
+    if (sw == 0) {
+        return { static_cast<uint16_t>(w / 2), static_cast<uint16_t>(h / 2) };
+    }
+
+    return {
+        static_cast<uint16_t>(sx / sw),
+        static_cast<uint16_t>(sy / sw)
+    };
+}
+
 PelletState run_detection(float& confidence)
 {
+    const uint64_t t0_full = static_cast<uint64_t>(esp_timer_get_time());
     ESP_LOGI(kTag, "starting pellet detection...");
 
     confidence = 0.0f;
-    if (!g_interp || !g_input_tensor || !g_output_tensor)
-    {
+
+    if (!g_interp || !g_input_tensor || !g_output_tensor){
         ESP_LOGE(kTag, "TFLite interpreter not initialized");
         return PelletState::Unknown;
     }
 
     // --- capture image ---
-    free_8bit_buffer(g_image_buf); g_image_buf = nullptr; g_image_size = 0;
-
     if (!capture_frame(g_image_buf, g_image_size, g_image_w, g_image_h))
         return PelletState::Unknown;
-    ESP_LOGD(kTag, "frame captured (%u×%u)", g_image_w, g_image_h);
     log_heap("after frame captured");
     
-
     // --- build ROI ---
-    free_8bit_buffer(g_roi_buf); g_roi_buf = nullptr; g_roi_size = 0;
+    std::array<uint16_t, 2> c = { static_cast<uint16_t>(g_image_w / 2),
+                                static_cast<uint16_t>(g_image_h / 2) };
 
-    if (g_has_background) {
-        uint8_t* fg = subtract_background(g_image_buf, g_bg_buf, g_image_size, kBgDiffThreshold);
-        ESP_LOGD(kTag, "background subtraction done");
-            if (fg) {
-            const auto c = compute_centroid(fg, g_image_size, g_image_w, g_image_h);
-            free_8bit_buffer(fg);
-            fg = nullptr;
-            g_prev_centroid = c; g_has_prev_centroid = true;
-            g_roi_buf  = crop_roi(g_image_buf, g_image_w, g_image_h, c, kRoiSize);
-            g_roi_size = g_roi_buf ? (kRoiSize * kRoiSize) : 0;
-            ESP_LOGD(kTag, "ROI built: size=%u, centroid=(%u,%u)",
-                     (unsigned)g_roi_size, (unsigned)c[0], (unsigned)c[1]);
-                }
+    bool have_centroid = false;
+    if (g_has_background && g_bg_buf && g_bg_size == g_image_size) {
+        c = compute_centroid_from_diff(
+            g_image_buf, g_bg_buf, g_image_w, g_image_h, kBgDiffThreshold);
+        g_prev_centroid = c;
+        g_has_prev_centroid = true;
+        have_centroid = true;
+    } else if (g_has_prev_centroid) {
+        c = g_prev_centroid;
+        have_centroid = true;
     }
-    ESP_LOGD(kTag, "ROI built: size=%u, prev_centroid=(%u,%u)",
-             (unsigned)g_roi_size, (unsigned)g_prev_centroid[0], (unsigned)g_prev_centroid[1]);
 
-    if (!g_roi_buf && g_has_prev_centroid) {
-        g_roi_buf  = crop_roi(g_image_buf, g_image_w, g_image_h, g_prev_centroid, kRoiSize);
-        g_roi_size = g_roi_buf ? (kRoiSize * kRoiSize) : 0;
-    }
-    free_8bit_buffer(g_image_buf);
-    g_image_buf = nullptr;
-    g_image_size = 0;
-
-
-    if (!g_roi_buf || g_roi_size == 0) {
-        ESP_LOGW(kTag, "ROI unavailable, skipping inference");
+    if (have_centroid && !fill_input_tensor_from_roi(g_input_tensor, g_image_buf, g_image_w, g_image_h, c, kRoiSize)) {
+        if (g_has_prev_centroid &&
+            (c[0] != g_prev_centroid[0] || c[1] != g_prev_centroid[1])) {
+            if (!fill_input_tensor_from_roi(g_input_tensor, g_image_buf, g_image_w, g_image_h, g_prev_centroid, kRoiSize)) {
+                ESP_LOGW(kTag, "ROI unavailable, skipping inference");
+                return PelletState::Unknown;
+            }
+        } else {
+            ESP_LOGW(kTag, "ROI unavailable, skipping inference");
             return PelletState::Unknown;
+        }
     }
-    ESP_LOGD(kTag, "ROI ready for inference: size=%u", (unsigned)g_roi_size);
 
     // --- run inference ---
-    if (!g_input_tensor || !g_output_tensor || !g_interp) {
-        ESP_LOGE(kTag, "TFLite not initialised");
-        return PelletState::Unknown;
-    }
-    ESP_LOGD(kTag, "input tensor: type=%d, bytes=%u, elems=%u",
-             g_input_tensor->type, (unsigned)g_input_tensor->bytes,
-             (unsigned)tensor_element_count(g_input_tensor));
-    const size_t expected = tensor_element_count(g_input_tensor);
-    if (g_roi_size < expected) {
-        ESP_LOGE(kTag, "ROI too small: %u < %u", (unsigned)g_roi_size, (unsigned)expected);
-        return PelletState::Unknown;
-    }
-
-    ESP_LOGD(kTag, "output tensor: type=%d, bytes=%u, elems=%u",
-             g_output_tensor->type, (unsigned)g_output_tensor->bytes,
-             (unsigned)tensor_element_count(g_output_tensor));
-
-    // quantise uint8 → int8 (shift by 128)
-    for (size_t i = 0; i < expected; ++i)
-        g_input_tensor->data.int8[i] = static_cast<int8_t>(static_cast<int>(g_roi_buf[i]) - 128);
-    ESP_LOGD(kTag, "input tensor filled with ROI data (quantised)");
-
-    free_8bit_buffer(g_roi_buf);
-    g_roi_size = 0;
-    log_heap("before invoke");
-
+    #if LOG_LOCAL_LEVEL >= ESP_LOG_DEBUG
     const uint64_t t0 = static_cast<uint64_t>(esp_timer_get_time());
+    #endif
     if (g_interp->Invoke() != kTfLiteOk) {
         ESP_LOGE(kTag, "inference failed");
         return PelletState::Unknown;
@@ -485,7 +449,7 @@ PelletState run_detection(float& confidence)
         default: state = PelletState::Unknown;         break;
     }
 
-    ESP_LOGI(kTag, "pellet_state=%u conf=%.4f", static_cast<uint8_t>(state), confidence);
+    ESP_LOGI(kTag, "pellet_state=%u conf=%.4f, compute_time=%.2f ms", static_cast<uint8_t>(state), confidence, (esp_timer_get_time() - t0_full) / 1000.0f);
     return state;
 }
 
