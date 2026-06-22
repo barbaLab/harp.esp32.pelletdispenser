@@ -5,10 +5,18 @@
 .vscode/ipch
 
 managed_components/
-
+__pycache__/
+test/tcp/tcp_test_params_secrets.json
+test/wired/wired_test_secrets.json
+test/.pytest_cache/
+test/__pycache__/
 test/tcp/_pytest_cache/
 test/tcp/__pycache__/
 test/wired/_pytest_cache/
 test/wired/__pycache__/
 *.bin
 pelletdispenser/
+
+dependencies.lock
+pytestdebug.log
+sdkconfig.esp32cam

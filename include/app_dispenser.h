@@ -16,7 +16,7 @@
  */
 
 #ifndef DISPENSER_REG_BASE_OFFSET
-#define DISPENSER_REG_BASE_OFFSET 0 // immediately after StatusLedAppRegs
+#define DISPENSER_REG_BASE_OFFSET 0 // First register set
 #endif
 
 namespace DispenserAppRegs

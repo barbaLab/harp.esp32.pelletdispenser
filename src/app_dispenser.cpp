@@ -12,7 +12,7 @@ namespace DispenserAppRegs
 
         constexpr uint8_t  kDefaultCmd   = 0;
         constexpr uint8_t  kDefaultState = static_cast<uint8_t>(State::Ready);
-        constexpr uint16_t kDefaultSpeed = 5; // degrees per second
+        constexpr uint16_t kDefaultSpeed = 50; // degrees per second
         constexpr uint8_t  kHomeAngle = 92;
         constexpr uint8_t  kDispenseAngle = 1;
 

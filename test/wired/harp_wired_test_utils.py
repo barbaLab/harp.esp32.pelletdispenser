@@ -43,6 +43,7 @@ NET_SERVER_IP_LEN    = 16
 NET_CFG_ENABLE_WIFI  = 1 << 0
 NET_CFG_ENABLE_TCP   = 1 << 1
 NET_CFG_APPLY        = 1 << 6
+NET_CFG_CLEAR        = 1 << 7
 
 OP_MODE_STANDBY      = 0
 OP_MODE_ACTIVE       = 1

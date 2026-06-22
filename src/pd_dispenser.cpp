@@ -45,7 +45,7 @@ constexpr TickType_t kUpdateIntervalTicks = pdMS_TO_TICKS(30);
 // ---------------------------------------------------------------------------
 std::atomic<float>  g_current_angle{kHomeAngle};
 std::atomic<float>  g_target_angle {kHomeAngle};
-std::atomic<float>  g_speed_dps   {5.0f};    // degrees/second
+std::atomic<float>  g_speed_dps   {50.0f};    // degrees/second
 std::atomic<bool>   g_busy        {false};
 
 TickType_t g_last_tick = 0;
@@ -140,8 +140,6 @@ void update()
     }
     const TickType_t now = xTaskGetTickCount();
     const TickType_t elapsed_ticks = now - g_last_tick;
-    if (elapsed_ticks < kUpdateIntervalTicks)
-        return; // not time for an update yet
     g_last_tick = now;
 
     const float dt_s = pdTICKS_TO_MS(elapsed_ticks) / 1000.0f;
@@ -154,6 +152,10 @@ void update()
     if (std::fabs(diff) <= bg_deg && !Detector::has_background())
     {
         Detector::capture_background();
+    }
+    else if (std::fabs(diff) > bg_deg && Detector::has_background())
+    {
+        Detector::clear_background();
     }
 
     if (std::fabs(diff) <= step_deg)

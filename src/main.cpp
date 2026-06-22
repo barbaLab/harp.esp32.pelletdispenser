@@ -42,12 +42,13 @@ namespace
     constexpr uint8_t kSyncUartRxPin = 16;
 
     // FreeRTOS tuning
+    constexpr TickType_t kCoreDispenserDelayTicks = pdMS_TO_TICKS(5); // 5 ms
     constexpr TickType_t kCoreLoopDelayTicks = 1;
     constexpr uint32_t kCoreTaskStackWords = 4096;
-    constexpr UBaseType_t kCoreTaskPriority = 8;
+    constexpr UBaseType_t kCoreTaskPriority = 10;
     constexpr BaseType_t kCoreTaskCore = 1;
     constexpr UBaseType_t kAppTaskCore = 0;
-    constexpr UBaseType_t kAppTaskPriority = 8;
+    constexpr UBaseType_t kAppTaskPriority = 7;
 
     // ============================================================================
     // Merged register table
@@ -118,7 +119,7 @@ namespace
         for (;;)
         {
             Dispenser::update();
-            vTaskDelay(kCoreLoopDelayTicks);
+            vTaskDelay(kCoreDispenserDelayTicks);
         }
     }
 
@@ -149,6 +150,7 @@ extern "C" void app_main(void)
     }
 
     ESP_LOGI(kMainLogTag, "Reset reason: %d", static_cast<int>(esp_reset_reason()));
+    ESP_LOGI("main", "Cores: %d", static_cast<int>(portNUM_PROCESSORS));
     ESP_LOGI(kMainLogTag, "app_main start");
 
     // ---- Hardware init ----
