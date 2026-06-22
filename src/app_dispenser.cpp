@@ -5,6 +5,18 @@
 
 namespace DispenserAppRegs
 {
+    // What the FIRMWARE does (internal FSM, never exposed directly)
+    enum class FsmState : uint8_t
+    {
+        Idle,      // servo at rest, ready for command
+        Moving,    // servo in motion
+        Notifying, // motion done, event not yet sent
+    };
+
+    static FsmState s_fsm = FsmState::Idle;
+    static uint8_t s_pending_cmd = 0; // the command that triggered the motion
+
+    // What the HOST sees (register value)
     using enum reg_type_t;
 
     namespace {
@@ -15,8 +27,6 @@ namespace DispenserAppRegs
         constexpr uint16_t kDefaultSpeed = 50; // degrees per second
         constexpr uint8_t  kHomeAngle = 92;
         constexpr uint8_t  kDispenseAngle = 1;
-
-        bool notification_sent= false;
 
         bool is_valid_u8_write(msg_t& msg)
         {
@@ -59,32 +69,24 @@ namespace DispenserAppRegs
     // -----------------------------------------------------------------------
     void update()
     {
-        // Service the servo motion controller every tick
-        // Dispenser::update();
+        const bool busy = Dispenser::is_busy();  // one snapshot per tick
 
-        const uint8_t position = values.R_MOVE_TO;
+        switch (s_fsm)
+        {
+            case FsmState::Idle:
+                // Nothing to do — waiting for write_move_to()
+                break;
 
-        if (!Dispenser::is_busy() && position == 1 && !notification_sent)
-        {
-            // Dispense motion complete — start the return trip
-            ESP_LOGI(kTag, "dispense complete");
-            values.R_CURRENT_STATE = static_cast<uint8_t>(State::Ready);
-            // Emit an unsolicited Harp event for the state change
-            HarpCore::send_harp_reply(EVENT, MOVE_TO);
-            notification_sent = true; // prevent duplicate notifications until next command
-        }
-        else if (!Dispenser::is_busy() && position == 0 && !notification_sent)
-        {
-            // Home reached
-            ESP_LOGI(kTag, "return complete");
-            values.R_CURRENT_STATE = static_cast<uint8_t>(State::Ready);
-            HarpCore::send_harp_reply(EVENT, MOVE_TO);
-            notification_sent = true; // prevent duplicate notifications until next command
-        }
-        else if (Dispenser::is_busy())
-        {
-            values.R_CURRENT_STATE = static_cast<uint8_t>(State::Busy);
-            notification_sent = false; // reset notification flag when a new command is in progress
+            case FsmState::Moving:
+                if (!busy)
+                    s_fsm = FsmState::Notifying;  // defer event to next tick
+                break;
+
+            case FsmState::Notifying:
+                values.R_CURRENT_STATE = static_cast<uint8_t>(State::Ready);
+                HarpCore::send_harp_reply(EVENT, MOVE_TO);
+                s_fsm = FsmState::Idle;
+                break;
         }
     }
 
@@ -96,19 +98,28 @@ namespace DispenserAppRegs
         const uint8_t cmd = *reinterpret_cast<uint8_t*>(msg.payload);
         if (cmd > 1) { send_write_error(msg.header.address); return; }
 
-        // Only accept a new command when idle
-        if (static_cast<State>(values.R_CURRENT_STATE) != State::Ready)
+        if (s_fsm != FsmState::Idle)  // ← guard against FSM, not register value
         {
-            ESP_LOGW(kTag, "dispense command ignored — not idle");
+            ESP_LOGW(kTag, "command ignored — not idle (fsm=%d)", (int)s_fsm);
             send_write_error(msg.header.address);
             return;
         }
 
-        HarpCore::copy_msg_payload_to_register(msg);
-        values.R_CURRENT_STATE = static_cast<uint8_t>(State::Busy);
-        Dispenser::dispense(values.R_SPEED, values.R_MOVE_TO == 1 ? values.R_DISPENSE_DEG : values.R_RESET_DEG);
+        if (values.R_MOVE_TO == cmd)
+        {
+            ESP_LOGW(kTag, "Command ignored — already in requested position");
+            HarpCore::send_harp_reply(WRITE, msg.header.address); // ACK, not an error
+            return;
+        }
 
-        ESP_LOGI(kTag, "dispensing at %u°/s", static_cast<unsigned>(values.R_SPEED));
+        HarpCore::copy_msg_payload_to_register(msg);
+        s_pending_cmd = cmd;
+        s_fsm = FsmState::Moving;
+        values.R_CURRENT_STATE = static_cast<uint8_t>(State::Busy);
+
+        Dispenser::dispense(values.R_SPEED,
+            cmd == 1 ? values.R_DISPENSE_DEG : values.R_RESET_DEG);
+
         HarpCore::send_harp_reply(WRITE, msg.header.address);
     }
 

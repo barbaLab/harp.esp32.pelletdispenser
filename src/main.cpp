@@ -42,9 +42,9 @@ namespace
     constexpr uint8_t kSyncUartRxPin = 16;
 
     // FreeRTOS tuning
-    constexpr TickType_t kCoreDispenserDelayTicks = pdMS_TO_TICKS(5); // 5 ms
+    constexpr TickType_t kDispenserLoopDelayTicks = pdMS_TO_TICKS(5); // 5 ms
     constexpr TickType_t kCoreLoopDelayTicks = 1;
-    constexpr uint32_t kCoreTaskStackWords = 4096;
+    constexpr uint32_t kCoreTaskStackWords = 8192;
     constexpr UBaseType_t kCoreTaskPriority = 10;
     constexpr BaseType_t kCoreTaskCore = 1;
     constexpr UBaseType_t kAppTaskCore = 0;
@@ -119,7 +119,7 @@ namespace
         for (;;)
         {
             Dispenser::update();
-            vTaskDelay(kCoreDispenserDelayTicks);
+            vTaskDelay(kDispenserLoopDelayTicks);
         }
     }
 

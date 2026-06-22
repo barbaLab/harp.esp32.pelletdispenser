@@ -48,7 +48,7 @@ std::atomic<float>  g_target_angle {kHomeAngle};
 std::atomic<float>  g_speed_dps   {50.0f};    // degrees/second
 std::atomic<bool>   g_busy        {false};
 
-TickType_t g_last_tick = 0;
+std::atomic<TickType_t> g_last_tick{0};
 
 // Convert an angle in [0, 180] to a LEDC duty count
 uint32_t angle_to_duty(float angle)
@@ -130,17 +130,18 @@ void reset_to_home(uint16_t speed_deg_per_sec, uint8_t target_deg)
 }
 
 void update()
-{
+{        
     if (!g_busy.load(std::memory_order_relaxed))
         return;
 
-    if (g_last_tick == 0) {
-        g_last_tick = xTaskGetTickCount();
+    if (g_last_tick.load(std::memory_order_relaxed) == 0) {
+        g_last_tick.store(xTaskGetTickCount(), std::memory_order_relaxed);
         return; // skip update on first call to avoid large elapsed time
     }
+
     const TickType_t now = xTaskGetTickCount();
-    const TickType_t elapsed_ticks = now - g_last_tick;
-    g_last_tick = now;
+    const TickType_t elapsed_ticks = now - g_last_tick.load(std::memory_order_relaxed);
+    g_last_tick.store(now, std::memory_order_relaxed);
 
     const float dt_s = pdTICKS_TO_MS(elapsed_ticks) / 1000.0f;
     const float step_deg = g_speed_dps.load(std::memory_order_relaxed) * dt_s;
@@ -163,7 +164,7 @@ void update()
         ESP_LOGD(kTag, "moving... current=%.1f° target=%.1f°, diff=%.1f°", current, target, diff);
         current = target;
         g_busy.store(false, std::memory_order_relaxed);
-        g_last_tick = 0; // reset tick to avoid large dt on next command
+        g_last_tick.store(0, std::memory_order_relaxed); // reset tick to avoid large dt on next command
     }
     else
     {
