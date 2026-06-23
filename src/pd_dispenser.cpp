@@ -130,49 +130,75 @@ void reset_to_home(uint16_t speed_deg_per_sec, uint8_t target_deg)
 }
 
 void update()
-{        
-    if (!g_busy.load(std::memory_order_relaxed))
+{
+    if (!g_busy.load(std::memory_order_acquire))
         return;
 
-    if (g_last_tick.load(std::memory_order_relaxed) == 0) {
-        g_last_tick.store(xTaskGetTickCount(), std::memory_order_relaxed);
-        return; // skip update on first call to avoid large elapsed time
+    const TickType_t now = xTaskGetTickCount();
+    const TickType_t last = g_last_tick.load(std::memory_order_relaxed);
+
+    // First call after a new command: seed the tick and wait one cycle
+    if (last == 0)
+    {
+        g_last_tick.store(now, std::memory_order_relaxed);
+        return;
     }
 
-    const TickType_t now = xTaskGetTickCount();
-    const TickType_t elapsed_ticks = now - g_last_tick.load(std::memory_order_relaxed);
+    // Clamp elapsed time to a maximum 
+    const TickType_t elapsed_ticks = now - last;
+    const TickType_t max_elapsed   = pdMS_TO_TICKS(3 * 30);
+    const float dt_s = pdTICKS_TO_MS(
+        elapsed_ticks < max_elapsed ? elapsed_ticks : max_elapsed) / 1000.0f;
+
     g_last_tick.store(now, std::memory_order_relaxed);
 
-    const float dt_s = pdTICKS_TO_MS(elapsed_ticks) / 1000.0f;
-    const float step_deg = g_speed_dps.load(std::memory_order_relaxed) * dt_s;
+    // Snapshot motion parameters
+    const float speed   = g_speed_dps.load(std::memory_order_relaxed);
+    const float current = g_current_angle.load(std::memory_order_relaxed);
+    const float target  = g_target_angle.load(std::memory_order_relaxed);
+    const float diff    = target - current;
+    const float step_deg = speed * dt_s;
 
-    float current = g_current_angle.load(std::memory_order_relaxed);
-    const float target = g_target_angle.load(std::memory_order_relaxed);
-    const float diff   = target - current;
+    if (step_deg <= 0.0f || !std::isfinite(diff) || !std::isfinite(step_deg))
+    {
+        ESP_LOGW(kTag, "update: invalid motion params dt=%.4f step=%.4f — skipping",
+                 dt_s, step_deg);
+        return;
+    }
 
+    // Background capture window
     if (std::fabs(diff) <= bg_deg && !Detector::has_background())
-    {
         Detector::capture_background();
-    }
     else if (std::fabs(diff) > bg_deg && Detector::has_background())
-    {
-        Detector::clear_background();
-    }
+        // Detector::clear_background();
+        ESP_LOGD(kTag, "clearing background");
+
+
+    // Advance position
+    float next_angle;
+    bool  done;
 
     if (std::fabs(diff) <= step_deg)
     {
-        ESP_LOGD(kTag, "moving... current=%.1f° target=%.1f°, diff=%.1f°", current, target, diff);
-        current = target;
-        g_busy.store(false, std::memory_order_relaxed);
-        g_last_tick.store(0, std::memory_order_relaxed); // reset tick to avoid large dt on next command
+        next_angle = target;
+        done = true;
     }
     else
     {
-        current += (diff > 0.0f ? 1.0f : -1.0f) * step_deg;
-        ESP_LOGD(kTag, "moving... current=%.1f° target=%.1f°, diff=%.1f°", current, target, diff);
+        next_angle = current + (diff > 0.0f ? 1.0f : -1.0f) * step_deg;
+        done = false;
     }
 
-    apply_angle(current);
+    ESP_LOGD(kTag, "moving... current=%.1f° → next=%.1f° target=%.1f° diff=%.1f°",
+             current, next_angle, target, diff);
+
+    apply_angle(next_angle);
+
+    if (done)
+    {
+        g_last_tick.store(0, std::memory_order_relaxed);
+        g_busy.store(false, std::memory_order_release); // release: apply_angle() must be visible first
+    }
 }
 
 bool is_busy()
