@@ -6,9 +6,17 @@
 
 managed_components/
 
-test/tcp/_pytest_cache/
-test/tcp/__pycache__/
-test/wired/_pytest_cache/
-test/wired/__pycache__/
+
 *.bin
 pelletdispenser/
+
+*.lock
+*.esp32cam
+pytestdebug.log
+sdkconfig.esp32cam
+*.csv
+
+**/*secrets.json
+
+**/_pytest_cache/
+**/__pycache__/
