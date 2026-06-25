@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""TCP RTT test with scripted parameters (no CLI args)."""
+"""TCP RTT test."""
 
 import statistics
 import time
+
+import pytest
 
 from . import tcp_test_config as cfg
 from .harp_tcp_test_utils import (
     REG_WHO_AM_I,
     accept_harp_connection,
-    configure_network_over_usb,
     build_read,
+    configure_network_over_usb,
     recv_reply,
 )
 
 
-def run_test() -> dict:
+@pytest.mark.hardware
+def test_rtt() -> None:
     cfg.assert_configured()
 
     def _setup_usb() -> None:
@@ -35,7 +38,7 @@ def run_test() -> dict:
     )
 
     with connection as client:
-        latencies_ms = []
+        latencies_ms: list[float] = []
         errors = 0
         for _ in range(cfg.RTT_REQUESTS):
             t0 = time.perf_counter()
@@ -50,10 +53,8 @@ def run_test() -> dict:
             except Exception:
                 errors += 1
 
-    if errors != 0:
-        raise AssertionError(f"RTT test had {errors} errors out of {cfg.RTT_REQUESTS}")
-    if len(latencies_ms) < int(cfg.RTT_REQUESTS * 0.95):
-        raise AssertionError("Too many missing replies in RTT test")
+    assert errors == 0, f"RTT test had {errors} errors out of {cfg.RTT_REQUESTS}"
+    assert len(latencies_ms) >= int(cfg.RTT_REQUESTS * 0.95), "Too many missing replies in RTT test"
 
     stats = {
         "n": len(latencies_ms),
@@ -62,10 +63,4 @@ def run_test() -> dict:
         "median_ms": statistics.median(latencies_ms),
         "max_ms": max(latencies_ms),
     }
-    print("RTT test PASS")
-    print(stats)
-    return stats
-
-
-if __name__ == "__main__":
-    run_test()
+    print(f"RTT stats: {stats}")

@@ -24,14 +24,17 @@ void init();
  *        motion controller.  is_busy() returns true while in progress.
  *
  * @param speed_deg_per_sec  Angular velocity in deg/s (0 = max speed).
+ * @param target_deg  Target angle in degrees.
  */
-void dispense(uint16_t speed_deg_per_sec = 90);
+void dispense(uint16_t speed_deg_per_sec = 60, uint8_t target_deg = 90);
 
 /**
  * @brief Return the arm to the home (idle) position.
  *        Non-blocking.  Call update() and query is_busy() as above.
+ * @param speed_deg_per_sec  Angular velocity in deg/s (0 = max speed).
+ * @param target_deg  Target angle in degrees.
  */
-void reset_to_home(uint16_t speed_deg_per_sec = 90);
+void reset_to_home(uint16_t speed_deg_per_sec = 60, uint8_t target_deg = 0);
 
 /**
  * @brief Service the internal servo speed-controller state machine.

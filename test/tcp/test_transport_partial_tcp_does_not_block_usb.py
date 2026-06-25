@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Regression test for transport RX isolation.
+"""Regression test: partial TCP frame must not block a full USB command."""
 
-Asserts that a partial TCP frame in progress does not block a full USB command.
-"""
-
-import socket
 import time
+
+import pytest
 
 from . import tcp_test_config as cfg
 from .harp_tcp_test_utils import (
@@ -17,7 +15,8 @@ from .harp_tcp_test_utils import (
 )
 
 
-def run_test() -> dict:
+@pytest.mark.hardware
+def test_transport_isolation() -> None:
     cfg.assert_configured()
 
     def _setup_usb() -> None:
@@ -38,13 +37,11 @@ def run_test() -> dict:
     )
 
     with connection as client:
-        # Inject only part of a valid TCP READ frame and keep it incomplete.
         full_read = build_read(REG_WHO_AM_I)
         partial = full_read[:3]
         remainder = full_read[3:]
         client.sock.sendall(partial)
 
-        # While TCP has an incomplete frame, issue a full USB read command.
         from harp.serial.device import Device
 
         t0 = time.perf_counter()
@@ -59,34 +56,12 @@ def run_test() -> dict:
                 pass
         usb_latency_s = time.perf_counter() - t0
 
-        if usb_who <= 0:
-            raise AssertionError(f"Unexpected WHO_AM_I payload over USB: {usb_who}")
+        assert usb_who > 0, f"Unexpected WHO_AM_I over USB: {usb_who}"
+        assert usb_latency_s <= 2.5, f"USB latency too high while TCP partial frame pending: {usb_latency_s:.3f}s"
 
-        if usb_latency_s > 2.5:
-            raise AssertionError(
-                f"USB command latency too high while TCP partial frame pending: {usb_latency_s:.3f}s"
-            )
-
-        # Complete the TCP frame and ensure it still parses correctly.
         client.sock.sendall(remainder)
         tcp_reply = recv_reply(client.sock, timeout=2.0)
-        if tcp_reply.is_error:
-            raise AssertionError("TCP WHO_AM_I reply returned error after completing partial frame")
+        assert not tcp_reply.is_error, "TCP WHO_AM_I reply errored after completing partial frame"
         tcp_who = tcp_reply.payload_u16()
-
-        if tcp_who != usb_who:
-            raise AssertionError(
-                f"WHO_AM_I mismatch between USB and TCP paths: usb={usb_who} tcp={tcp_who}"
-            )
-
-    result = {
-        "who_am_i": usb_who,
-        "usb_latency_s": usb_latency_s,
-    }
-    print("Transport isolation regression test PASS")
-    print(result)
-    return result
-
-
-if __name__ == "__main__":
-    run_test()
+        assert tcp_who == usb_who, f"WHO_AM_I mismatch USB vs TCP: usb={usb_who} tcp={tcp_who}"
+        print(f"who_am_i={usb_who}, usb_latency_s={usb_latency_s:.4f}")

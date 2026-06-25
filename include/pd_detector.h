@@ -56,4 +56,7 @@ bool has_background();
 /** @brief Release all heap buffers (call on device reset). */
 void release_buffers();
 
+/** @brief Free the cached background frame (call when pellet detected). */
+void clear_background();
+
 } // namespace Detector

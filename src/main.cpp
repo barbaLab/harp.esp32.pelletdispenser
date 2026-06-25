@@ -26,14 +26,14 @@ namespace
 {
 
     constexpr char kMainLogTag[] = "main";
-    constexpr uint16_t kWhoAmI = 0x0570; // TODO: assign final Harp device ID
+    constexpr uint16_t kWhoAmI = 0x4; // TODO: assign final Harp device ID
     constexpr uint8_t kHwVersionMajor = 1;
     constexpr uint8_t kHwVersionMinor = 0;
     constexpr uint8_t kAssemblyVersion = 1;
     constexpr uint8_t kFwVersionMajor = 0;
     constexpr uint8_t kFwVersionMinor = 1;
     constexpr uint16_t kSerialNumber = 1;
-    constexpr char kDeviceName[] = "harp.esp32.pelletdispenser";
+    constexpr char kDeviceName[] = "harp esp32 pdispenser";
     constexpr uint8_t kTag[] = "HARP_ESP_PD";
 
     // UART time-sync
@@ -42,10 +42,13 @@ namespace
     constexpr uint8_t kSyncUartRxPin = 16;
 
     // FreeRTOS tuning
+    constexpr TickType_t kDispenserLoopDelayTicks = pdMS_TO_TICKS(5); // 5 ms
     constexpr TickType_t kCoreLoopDelayTicks = 1;
-    constexpr uint32_t kCoreTaskStackWords = 4096;
-    constexpr UBaseType_t kCoreTaskPriority = 8;
+    constexpr uint32_t kCoreTaskStackWords = 8192;
+    constexpr UBaseType_t kCoreTaskPriority = 10;
     constexpr BaseType_t kCoreTaskCore = 1;
+    constexpr UBaseType_t kAppTaskCore = 0;
+    constexpr UBaseType_t kAppTaskPriority = 7;
 
     // ============================================================================
     // Merged register table
@@ -66,9 +69,9 @@ namespace
      TYPE},
 
     static RegSpecs g_app_specs[kTotalRegCount] = {
-        STATUS_LED_REGISTER_LIST(SPEC_ENTRY, StatusLedAppRegs)
         DISPENSER_REGISTER_LIST(SPEC_ENTRY, DispenserAppRegs)
-        DETECTOR_REGISTER_LIST(SPEC_ENTRY, DetectorAppRegs)};
+        DETECTOR_REGISTER_LIST(SPEC_ENTRY, DetectorAppRegs)
+        STATUS_LED_REGISTER_LIST(SPEC_ENTRY, StatusLedAppRegs)};
 
 #undef SPEC_ENTRY
 
@@ -76,9 +79,9 @@ namespace
     {NS::READ_FN, NS::WRITE_FN},
 
     static RegFnPair g_app_fns[kTotalRegCount] = {
-        STATUS_LED_REGISTER_LIST(FN_ENTRY, StatusLedAppRegs)
         DISPENSER_REGISTER_LIST(FN_ENTRY, DispenserAppRegs)
-        DETECTOR_REGISTER_LIST(FN_ENTRY, DetectorAppRegs)};
+        DETECTOR_REGISTER_LIST(FN_ENTRY, DetectorAppRegs)
+        STATUS_LED_REGISTER_LIST(FN_ENTRY, StatusLedAppRegs)};
 
 #undef FN_ENTRY
 
@@ -111,6 +114,25 @@ namespace
         }
     }
 
+    void dispenser_task(void * /*arg*/)
+    {
+        for (;;)
+        {
+            Dispenser::update();
+            vTaskDelay(kDispenserLoopDelayTicks);
+        }
+    }
+
+    // TODO find a way to handle the detector task 
+    // void detector_task(void * /*arg*/)
+    // {
+    //     for (;;)
+    //     {
+    //         Detector::update();
+    //         vTaskDelay(kCoreLoopDelayTicks);
+    //     }
+    // }
+
 } // anonymous namespace
 
 // ============================================================================
@@ -121,13 +143,14 @@ extern "C" void app_main(void)
     bt_log_init();
 
     // Short boot delay — useful for USB enumeration / logging capture
-    for (int remaining = 3; remaining > 0; --remaining)
+    for (int remaining = 10; remaining > 0; --remaining)
     {
         ESP_LOGI(kMainLogTag, "Starting in %d...", remaining);
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
     ESP_LOGI(kMainLogTag, "Reset reason: %d", static_cast<int>(esp_reset_reason()));
+    ESP_LOGI("main", "Cores: %d", static_cast<int>(portNUM_PROCESSORS));
     ESP_LOGI(kMainLogTag, "app_main start");
 
     // ---- Hardware init ----
@@ -146,9 +169,11 @@ extern "C" void app_main(void)
              static_cast<unsigned>(StatusLedAppRegs::LED_STATE),
              static_cast<unsigned>(StatusLedAppRegs::LED_MODE),
              static_cast<unsigned>(StatusLedAppRegs::FLASH_LED_STATE),
-             static_cast<unsigned>(DispenserAppRegs::DISPENSE_CMD),
-             static_cast<unsigned>(DispenserAppRegs::DISPENSE_STATE),
+             static_cast<unsigned>(DispenserAppRegs::MOVE_TO),
+             static_cast<unsigned>(DispenserAppRegs::CURRENT_STATE),
              static_cast<unsigned>(DispenserAppRegs::SPEED),
+             static_cast<unsigned>(DispenserAppRegs::DISPENSE_DEG),
+             static_cast<unsigned>(DispenserAppRegs::RESET_DEG),
              static_cast<unsigned>(DetectorAppRegs::DETECT_CMD),
              static_cast<unsigned>(DetectorAppRegs::PELLET_STATE),
              static_cast<unsigned>(DetectorAppRegs::CONFIDENCE),
@@ -163,9 +188,7 @@ extern "C" void app_main(void)
     HarpCApp::init(
         kWhoAmI,
         kHwVersionMajor, kHwVersionMinor,
-        kAssemblyVersion,
         kFwVersionMajor, kFwVersionMinor,
-        kSerialNumber,
         kDeviceName,
         kTag,
         nullptr, // reg_values: owned per-module, not aggregated
@@ -186,7 +209,7 @@ extern "C" void app_main(void)
     }
 
     // ---- Spawn Harp core task ----
-    const BaseType_t ok = xTaskCreatePinnedToCore(
+    const BaseType_t ok_core_task = xTaskCreatePinnedToCore(
         core_task,
         "core_task",
         kCoreTaskStackWords,
@@ -195,9 +218,34 @@ extern "C" void app_main(void)
         nullptr,
         kCoreTaskCore);
 
-    if (ok != pdPASS)
+    const BaseType_t ok_dispenser_task = xTaskCreatePinnedToCore(
+        dispenser_task,
+        "dispenser_task",
+        kCoreTaskStackWords,
+        nullptr,
+        kAppTaskPriority,
+        nullptr,
+        kAppTaskCore);
+
+    // const BaseType_t ok = xTaskCreatePinnedToCore(
+    //     core_task,
+    //     "core_task",
+    //     kCoreTaskStackWords,
+    //     nullptr,
+    //     kCoreTaskPriority,
+    //     nullptr,
+    //     kCoreTaskCore);
+
+    if (ok_core_task != pdPASS)
     {
-        ESP_LOGE(kMainLogTag, "Failed to create core task: %d", static_cast<int>(ok));
+        ESP_LOGE(kMainLogTag, "Failed to create core task: %d", static_cast<int>(ok_core_task));
+        for (;;)
+            vTaskDelay(portMAX_DELAY);
+    }
+
+    if (ok_dispenser_task != pdPASS)
+    {
+        ESP_LOGE(kMainLogTag, "Failed to create dispenser task: %d", static_cast<int>(ok_dispenser_task));
         for (;;)
             vTaskDelay(portMAX_DELAY);
     }

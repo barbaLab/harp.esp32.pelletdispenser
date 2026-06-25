@@ -12,7 +12,7 @@
  */
 
 #ifndef STATUS_LED_REG_BASE_OFFSET
-#define STATUS_LED_REG_BASE_OFFSET 0
+#define STATUS_LED_REG_BASE_OFFSET 8
 #endif
 
 namespace StatusLedAppRegs

@@ -20,3 +20,7 @@ sdkconfig.esp32cam
 
 **/_pytest_cache/
 **/__pycache__/
+
+dependencies.lock
+pytestdebug.log
+sdkconfig.esp32cam

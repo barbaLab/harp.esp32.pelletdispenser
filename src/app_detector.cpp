@@ -64,8 +64,8 @@ namespace DetectorAppRegs
         values.R_DETECT_CMD   = 0;
 
         // Emit unsolicited READ events so the host receives the new values
-        HarpCore::send_harp_reply(READ, PELLET_STATE);
-        HarpCore::send_harp_reply(READ, CONFIDENCE);
+        HarpCore::send_harp_reply(EVENT, PELLET_STATE);
+        HarpCore::send_harp_reply(EVENT, CONFIDENCE);
 
         ESP_LOGI(kTag, "detection done: state=%u conf=%.4f",
                  static_cast<unsigned>(state), conf);
