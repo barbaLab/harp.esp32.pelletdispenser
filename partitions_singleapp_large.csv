@@ -1,5 +1,0 @@
-# Name,   Type, SubType, Offset,  Size,  Flags
-# Keep partition table offset at 0x10000 in sdkconfig to avoid bootloader overlap.
-nvs,      data, nvs,     ,        0x6000,
-phy_init, data, phy,     ,        0x1000,
-factory,  app,  factory, ,        1500K,

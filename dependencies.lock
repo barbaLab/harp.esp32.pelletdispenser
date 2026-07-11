@@ -2,22 +2,22 @@ dependencies:
   harp_core_esp32:
     dependencies:
     - name: idf
-      version: '>=5.2'
+      version: '>=6'
     - name: espressif/esp_tinyusb
       rules:
       - if: target in [esp32s2, esp32s3]
       version: '>=2.0.0'
     source:
-      path: C:\Users\fedba\Work\Projects\harp_core_esp32
+      path: ../harp_core_esp32
       type: local
     version: 0.1.0
   idf:
     source:
       type: idf
-    version: 6.0.1
+    version: 6.1.0
 direct_dependencies:
 - harp_core_esp32
 - idf
-manifest_hash: 3a5303eaf38534bfa25c87f77cdd39d68cc1e43e83a66e572bd3aa53b79332a9
+manifest_hash: 63a1e134f9032ba173e12fa59a6f33ff9453a0f1ebf70b5e3c65cd6253e8a0f0
 target: esp32
-version: 2.0.0
+version: 3.0.0
