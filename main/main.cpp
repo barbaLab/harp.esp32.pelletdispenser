@@ -8,6 +8,9 @@
 #include <harp_synchronizer.h>
 #include <harp_c_app.h>
 
+#include "app_register_map.h"
+#include "app_status_led.h"
+
 namespace
 {
     constexpr char          kMainLogTag[]       = "main";
@@ -32,12 +35,32 @@ namespace
     constexpr UBaseType_t   kAppTaskPriority    = 5;
     constexpr BaseType_t    kAppTaskCore        = 1;
 
+    // ── Combined register map ──────────────────────────────────────────────────
+    #define SPECENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN) \
+        {reinterpret_cast<volatile uint8_t *>(&NS::FIELD), \
+         static_cast<uint8_t>(sizeof(NS::FIELD)), TYPE},
+
+    static RegSpecs g_app_specs[AppRegisterMap::TotalRegisterCount] = {
+        APP_REGISTER_LIST(SPECENTRY)};
+
+    #undef SPECENTRY
+
+    #define FNENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN) \
+        {NS::READ_FN, NS::WRITE_FN},
+
+    static RegFnPair g_app_fns[AppRegisterMap::TotalRegisterCount] = {
+        APP_REGISTER_LIST(FNENTRY)};
+
+    #undef FNENTRY
+
     void app_update()
     {
+        // StatusLedAppRegs::update();
     }
 
     void app_reset()
     {
+        StatusLedAppRegs::reset();
     }
 
     void harp_task(void *)
@@ -82,9 +105,9 @@ extern "C" void app_main(void)
         kDeviceName,
         kTag,
         nullptr, //app register values owned per-module
-        nullptr,
-        nullptr,
-        0,
+        g_app_specs,
+        g_app_fns,
+        AppRegisterMap::TotalRegisterCount,
         app_update,
         app_reset);
 

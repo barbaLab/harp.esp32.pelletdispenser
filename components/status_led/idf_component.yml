@@ -1,0 +1,14 @@
+version: "1.0.0"
+
+description: >
+  Platform-agnostic status LED component for ESP32.
+  Supports mono (GPIO) and NeoPixel/WS2812 (RGB via esp_led_strip).
+  Selected at compile time via Kconfig menuconfig.
+
+license: MIT
+
+dependencies:
+  idf: ">=6"
+  espressif/led_strip: ">=3"
+
+kconfig_file: Kconfig

@@ -1,0 +1,56 @@
+menu "Status LED configuration"
+
+config STATUS_LED_ENABLED
+    bool "Enable status LED"
+    default y
+
+if STATUS_LED_ENABLED
+
+choice STATUS_LED_CHOICE
+    prompt "LED type"
+    default STATUS_LED_MONO
+    help
+        Select the type of your board's status LED.
+
+config STATUS_LED_MONO
+    bool "Mono (single-color GPIO)"
+
+config STATUS_LED_NEOPIXEL
+    bool "NeoPixel / WS2812 (single-wire RGB)"
+endchoice
+
+if STATUS_LED_MONO
+    config STATUS_LED_GPIO
+    int "GPIO number"
+        default 33
+endif
+
+if STATUS_LED_NEOPIXEL
+    config STATUS_LED_NEOPIXEL_GPIO
+        int "NeoPixel data GPIO"
+        default 48
+
+    config STATUS_LED_BRIGHTNESS
+        int "Default brightness (0-255)"
+        range 0 255
+        default 128
+
+    config STATUS_LED_DEFAULT_R
+        int "Default red (0-255)"
+        range 0 255
+        default 255
+
+    config STATUS_LED_DEFAULT_G
+        int "Default green (0-255)"
+        range 0 255
+        default 0
+
+    config STATUS_LED_DEFAULT_B
+        int "Default blue (0-255)"
+        range 0 255
+        default 0
+endif
+
+endif # STATUS_LED_ENABLED
+
+endmenu
