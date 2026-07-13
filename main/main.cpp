@@ -61,6 +61,7 @@ namespace
     void app_reset()
     {
         StatusLedAppRegs::reset();
+        DispenserAppRegs::reset();
     }
 
     void harp_task(void *)

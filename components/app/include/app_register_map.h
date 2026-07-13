@@ -6,24 +6,30 @@
 #include "core_registers.h"
 
 #include "app_status_led.h"
+#include "app_dispenser.h"
 
-namespace AppRegisterMap {
+namespace AppRegisterMap
+{
+    // Module order is defined here, once.
+    constexpr std::size_t StatusLedBaseOffset   = 0;
+    constexpr std::size_t DispenserBaseOffset   = StatusLedBaseOffset + StatusLedAppRegs::REGISTERCOUNT;
 
-// Module order is defined here, once.
-constexpr std::size_t StatusLedBaseOffset   = 0;
+    // Total number of app registers, relative to APPREGSTARTADDRESS.
+    constexpr std::size_t TotalRegisterCount    = DispenserBaseOffset + 
+                                                    DispenserAppRegs::REGISTERCOUNT;
 
-// Total number of app registers, relative to APPREGSTARTADDRESS.
-constexpr std::size_t TotalRegisterCount    = StatusLedBaseOffset + 
-                                                StatusLedAppRegs::REGISTERCOUNT;
+    // Absolute Harp addresses, if you want them here too.
+    constexpr uint8_t StatusLedBaseAddress =
+        APP_REG_START_ADDRESS + static_cast<uint8_t>(StatusLedBaseOffset);
 
-// Absolute Harp addresses, if you want them here too.
-constexpr uint8_t StatusLedBaseAddress =
-    APP_REG_START_ADDRESS + static_cast<uint8_t>(StatusLedBaseOffset);
+    constexpr uint8_t DispenserBaseAddress =
+        APP_REG_START_ADDRESS + static_cast<uint8_t>(DispenserBaseOffset);
 
-// ── Combined register map list ───────────────────────────────────────────────
-// Module order is defined here once; consumers can expand the full register
-// list by passing a single entry macro.
-#define APP_REGISTER_LIST(X)                     \
-    LED_REGISTER_LIST(X, StatusLedAppRegs)
+    // ── Combined register map list ───────────────────────────────────────────────
+    // Module order is defined here once; consumers can expand the full register
+    // list by passing a single entry macro.
+    #define APP_REGISTER_LIST(X)                        \
+        LED_REGISTER_LIST(X, StatusLedAppRegs)          \
+        DISPENSER_REGISTER_LIST(X, DispenserAppRegs)
 
-} // namespace AppRegisterMap
+}
