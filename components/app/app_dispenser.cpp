@@ -22,12 +22,13 @@ namespace DispenserAppRegs
     {
         constexpr char kTag[] = "app:dispenser";
 
-        constexpr float kDefaultPosition = 0;
-        constexpr float kDefaultSpeed    = 50;
-        constexpr float kDefaultRestAngle= 92;
-        constexpr float kDefaultDispenseAngle = 1;
+        constexpr float kDefaultPosition        = 0;
+        constexpr float kDefaultSpeed           = 90;
+        constexpr float kDefaultRestAngle       = 93;
+        constexpr float kDefaultDispenseAngle   = 5;
 
-        Servo kDispenserServo(GPIO_NUM_14);
+        // esp_camera uses LEDC_CHANNEL_0 and LEDC_TIMER_0!
+        Servo kDispenserServo(GPIO_NUM_14, LEDC_CHANNEL_1, LEDC_TIMER_1);
         ServoController kDispenser(kDispenserServo,
                                    kDefaultRestAngle,
                                    kDefaultSpeed);

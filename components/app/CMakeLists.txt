@@ -4,4 +4,5 @@ idf_component_register(
     PRIV_REQUIRES
         status_led
         servo
+        detector
 )

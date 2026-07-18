@@ -9,7 +9,6 @@
 #include <harp_c_app.h>
 
 #include "app_register_map.h"
-#include "app_status_led.h"
 
 namespace
 {
@@ -62,6 +61,7 @@ namespace
     {
         StatusLedAppRegs::reset();
         DispenserAppRegs::reset();
+        DetectorAppRegs::reset();
     }
 
     void harp_task(void *)
