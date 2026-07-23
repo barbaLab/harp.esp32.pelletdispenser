@@ -211,7 +211,7 @@ namespace DetectorAppRegs
                 "detector_worker",
                 4096,
                 nullptr,
-                tskIDLE_PRIORITY + 2,
+                configMAX_PRIORITIES - 3,
                 &g_worker_handle) != pdPASS)
         {
             ESP_LOGE(kTag, "Failed to create detector worker task");

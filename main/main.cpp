@@ -22,29 +22,29 @@ namespace
     constexpr char          kDeviceName[]       = "Pellet Dispenser";
     constexpr uint8_t       kTag[]              = "PD";
 
-    constexpr bool          kEnableUartSync     = false;
-    constexpr uart_port_t   kSyncUartPort       = UART_NUM_1;
-    constexpr uint8_t       kSyncUartRxPin      = 4;
+    constexpr bool          kEnableUartSync     = true;
+    constexpr uart_port_t   kSyncUartPort       = UART_NUM_2;
+    constexpr gpio_num_t    kSyncUartRxPin      = GPIO_NUM_2;
 
     constexpr uint32_t      kHarpTaskStackWords = 4096;
-    constexpr UBaseType_t   kHarpTaskPriority   = 8;
+    constexpr UBaseType_t   kHarpTaskPriority   = configMAX_PRIORITIES - 1;
     constexpr BaseType_t    kHarpTaskCore       = 0;
 
     constexpr uint32_t      kAppTaskStackWords  = 4096;
-    constexpr UBaseType_t   kAppTaskPriority    = 5;
+    constexpr UBaseType_t   kAppTaskPriority    = configMAX_PRIORITIES - 2;
     constexpr BaseType_t    kAppTaskCore        = 1;
 
     // ── Combined register map ──────────────────────────────────────────────────
-    #define SPECENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN) \
+    #define SPECENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN, IS_VOLATILE) \
         {reinterpret_cast<volatile uint8_t *>(&NS::FIELD), \
-         static_cast<uint8_t>(sizeof(NS::FIELD)), TYPE},
+         static_cast<uint8_t>(sizeof(NS::FIELD)), TYPE, IS_VOLATILE},
 
     static RegSpecs g_app_specs[AppRegisterMap::TotalRegisterCount] = {
         APP_REGISTER_LIST(SPECENTRY)};
 
     #undef SPECENTRY
 
-    #define FNENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN) \
+    #define FNENTRY(NS, FIELD, TYPE, READ_FN, WRITE_FN, IS_VOLATILE) \
         {NS::READ_FN, NS::WRITE_FN},
 
     static RegFnPair g_app_fns[AppRegisterMap::TotalRegisterCount] = {
@@ -116,7 +116,16 @@ extern "C" void app_main(void)
 
     if (kEnableUartSync)
     {
-        auto &sync = HarpSynchronizer::init(kSyncUartPort, kSyncUartRxPin);
+        auto sync_cfg = HarpSynchronizer::Config{
+            .uart_id                = kSyncUartPort,
+            .sync_rx_gpio           = kSyncUartRxPin,
+            .sync_tx_gpio           = GPIO_NUM_NC,
+            .hw_timestamp_enabled   = true,
+            .capability_bits        = 0,
+            .default_mode_bits      = 0
+        };
+
+        auto &sync = HarpSynchronizer::init(sync_cfg);
         HarpCore::set_synchronizer(&sync);
         ESP_LOGI(kMainLogTag, "UART synchronizer enabled on uart=%d rx_pin=%u",
                  static_cast<int>(kSyncUartPort), static_cast<unsigned>(kSyncUartRxPin));

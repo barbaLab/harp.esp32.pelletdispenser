@@ -24,9 +24,9 @@ namespace StatusLedAppRegs
     constexpr uint8_t LED_MODE_REL = 0;
 
 #define LED_REGISTER_LIST(X, NS)                                                                            \
-    X(NS, values.R_LED_MODE, reg_type_t::U8, HarpCAppGlobal::read_reg_generic, write_led_mode)                             
+    X(NS, values.R_LED_MODE, reg_type_t::U8, HarpCAppGlobal::read_reg_generic, write_led_mode, true)                             
 
-#define COUNT_ONE(ns, name, type, rd, wr) +1
+#define COUNT_ONE(ns, name, type, rd, wr, is_volatile) +1
 constexpr std::size_t REGISTERCOUNT = 0 LED_REGISTER_LIST(COUNT_ONE, StatusLedAppRegs);
 #undef COUNT_ONE
 

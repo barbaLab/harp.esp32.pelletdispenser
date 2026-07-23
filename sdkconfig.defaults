@@ -1,5 +1,7 @@
 # Set the build target to ESP32.
 CONFIG_IDF_TARGET="esp32"
+
+# FreeRTOS needs a faster loop to reduce the messaging response time to a minimum and stay consistent with sync timing
 CONFIG_FREERTOS_HZ=1000
 
 # Log levels for various components.
@@ -10,3 +12,6 @@ CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 
 # Enable the single app partition table with a large app size.
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# Enable ISR dispatch method for esp_timer, used for sync out during generator or repeater operation.
+CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD=y
