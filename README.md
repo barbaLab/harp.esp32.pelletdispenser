@@ -1,90 +1,93 @@
-# harp.core.esp32
+# Harp ESP32 Pellet Dispenser
 
-An ESP32-S3 Harp Core implementation that uses ESP-IDF and TinyUSB to serve as the basis of a custom Harp device.
-## Features
+Firmware for an AI-Thinker-style ESP32-CAM Harp device that combines a servo pellet dispenser with camera-based pellet detection. Harp messages use TCP or UART0, synchronization is received on UART2/GPIO2, and diagnostic logs use Bluetooth Classic SPP.
 
-* Parsing incoming Harp messages.
-* Dispatching messages to the appropriate register handlers.
-* Sending Harp-compliant timestamped replies.
-* Updating Harp time from an external UART synchronization signal.
-* Running with ESP-IDF logging and PlatformIO on ESP32-S3.
-## Current Topology
+This repository is an application of [`harp.core.esp32`](https://github.com/barbaLab/harp.core.esp32), not the core component itself.
 
-This firmware uses two separate interfaces in the current board setup:
+## Device summary
 
-* Harp protocol traffic goes over the TinyUSB CDC device interface.
-* Firmware logs go over the ESP-IDF console path.
+| Item | Value |
+| --- | --- |
+| Target | original ESP32 with camera and PSRAM |
+| Device name / tag | `Pellet Dispenser` / `PD` |
+| `WhoAmI` | 1 |
+| Hardware version | 1.0 |
+| Firmware version | 0.1 |
+| Host transport | TCP or UART0 (TX GPIO1, RX GPIO3, 921600 baud) |
+| Diagnostics | Bluetooth SPP device `ESP32CAM-LOG` |
+| Synchronization | receiver on UART2 RX GPIO2; no sync TX |
+| App register range | 36–41 |
 
-On the current hardware this typically shows up as two COM ports in Windows. The COM numbers are assigned by Windows; the firmware only defines the functions.
-## Current Implementation
+## Functionality
 
-* `src/main.cpp` initializes `HarpCore`, optionally attaches `HarpSynchronizer`, and runs the Harp loop.
-* `src/harp_core.cpp` implements message parsing, register access, heartbeat handling, and reply generation.
-* `src/harp_synchronizer.cpp` listens on a UART RX pin and updates Harp time from external sync packets.
-* `src/usb_descriptors.c` defines the TinyUSB CDC descriptors used for the Harp device channel.
-## Using This Project
+- **Status LED:** on-board monochrome indicator with mode control.
+- **Dispenser:** servo target expressed as 0–100%, interpolated between configured rest and dispense angles.
+- **Detector:** grayscale ESP32-CAM capture, background differencing, 48 × 48 ROI, and an embedded TensorFlow Lite Micro classifier.
+- **Monitoring:** one-shot detection or repeated detection every 500 ms.
+- **Networking:** optional Wi-Fi/TCP client from the core at addresses 32–35.
 
-The simplest way to work with this project is to build and flash it with PlatformIO, then talk to it with the Python Harp client over the Harp CDC COM port.
+## Register overview
 
-The test scripts under `test/` are the primary examples of how to interact with the device.
-### Python API
+| Address | Register | Access | Purpose |
+| ---: | --- | --- | --- |
+| 36 | `STATUS_LED_MODE` | R/W | indicator mode |
+| 37 | `DISPENSER_POSITION` | R/W | target/reported position, 0–100% |
+| 38 | `DISPENSER_CONFIG` | R/W | `[speed, rest angle, dispense angle]` |
+| 39 | `DETECTOR_OPERATION` | R/W | background capture, one-shot, or monitoring |
+| 40 | `DETECTOR_CLASS` | R | latest classification |
+| 41 | `DETECTOR_CONFIDENCE` | R | latest model confidence |
 
-The installed Python package in this workspace uses the `harp` namespace.
+See the [complete register map](docs/register-map.md). Application registers start at 36 because addresses 32–35 are reserved for networking.
 
-For heartbeat tests, the current API is:
+## Hardware defaults
 
-* `Device.alive_en(True)` to enable heartbeat events.
-* `Device.get_events()` to read queued events.
-* `Device.set_mode(OperationMode.ACTIVE)` to enter active mode when needed.
-## Building the Firmware
+| Device | Configuration |
+| --- | --- |
+| Camera | AI-Thinker ESP32-CAM pin map, grayscale QQVGA 160 × 120, 20 MHz XCLK |
+| PSRAM | required for the detector tensor arena |
+| Servo | GPIO14, 50 Hz, LEDC timer 1/channel 1 |
+| Indicator LED | GPIO33 |
+| Sync RX | UART2 on GPIO2 |
+| Harp UART | UART0 on GPIO1/3 |
 
-Use PlatformIO for the ESP32-S3 board profile.
+The camera occupies LEDC timer 0/channel 0, so the servo deliberately uses a separate timer/channel. See [Hardware](docs/hardware.md).
 
-```bash
-pio run
+## Build
+
+ESP-IDF 6 or later is required. The `harp_core_esp32` dependency resolves from the upstream Git repository:
+
+```yaml
+dependencies:
+  harp_core_esp32:
+    git: https://github.com/barbaLab/harp.core.esp32.git
+    version: main
 ```
-## Flashing the Firmware
 
-```bash
-pio run --target upload
+If you need to use a local copy of `harp.core.esp32`, replace the `git:` field with an absolute or relative `path:` pointing to that directory. Then:
+
+```sh
+idf.py set-target esp32
+idf.py build
+idf.py flash
 ```
 
-If your board exposes separate COM ports, use the Harp CDC port for Python communication and the console port for logs.
-## Monitoring
+Disable the ESP-IDF console on UART0. Text logs on the Harp UART corrupt binary frames. The application initializes Bluetooth SPP, waits through a three-second boot countdown, and then starts its Harp and application tasks on separate CPU cores.
 
-```bash
-pio device monitor
-```
+## Detector workflow
 
-The monitor should show the startup logs emitted from `src/main.cpp`.
-## Developer Notes
+1. Write the background-capture bit to address 39 with the dispenser empty.
+2. Write the one-shot bit for one classification, or the monitor bit for a classification every 500 ms.
+3. Wait for an event on address 39.
+4. Read class at address 40 and confidence at address 41.
+5. Write zero to address 39 to stop monitoring.
 
-### Bumping the Version
+Background capture is a prerequisite in the current implementation. See [Detector](docs/detector.md).
 
-Two version groups are tracked in the code:
+## Current limitations
 
-* `HARP_VERSION_MAJOR`, `HARP_VERSION_MINOR`, `HARP_VERSION_PATCH`
-	* Tracks the Harp protocol version that this implementation most closely follows.
-	* Bump this when the protocol behavior changes.
-* `PICO_CORE_VERSION_MAJOR`, `PICO_CORE_VERSION_MINOR`, `PICO_CORE_VERSION_PATCH`
-	* Tracks this project's own implementation version.
-	* Bump this when the firmware behavior or API changes.
-### Debugging
-
-The firmware uses ESP-IDF logging. `src/main.cpp` emits startup logs, and `src/harp_core.cpp` contains additional debug traces around message receive and transmit paths.
-
-### Optional Synchronization
-
-`HarpSynchronizer` can be enabled from `src/main.cpp` by turning on the UART sync path and setting the correct RX pin and UART port for your hardware.
-## Tests
-
-The scripts in `test/` exercise the device over the Harp Python package.
-
-The heartbeat test currently uses:
-
-* `alive_en(True)` to enable the heartbeat bit.
-* `get_events()` to collect heartbeat events.
-## References
-
-* [Harp Protocol Repo](https://github.com/harp-tech/protocol)
-* [harp Python package](https://github.com/harp-tech/pyharp)
+- A dispenser command received while motion is active is acknowledged but ignored.
+- Detector inference can consume stale/uninitialized tensor input if detection runs before background and centroid initialization.
+- Detector reset/reinitialization does not fully release model/interpreter allocations.
+- Application registers marked non-volatile are not persisted by the current core.
+- Repeated module resets may duplicate tasks or timers and need regression testing.
+- The repository currently contains no test suite.
