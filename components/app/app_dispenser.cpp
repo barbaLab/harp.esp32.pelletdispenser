@@ -86,12 +86,6 @@ namespace DispenserAppRegs
 
     void write_dispenser_position(msg_t &msg)
     {
-        if (msg.header.payload_type != reg_type_t::Float || msg.header.payload_length() != 4)
-        {
-            HarpCore::send_harp_reply(WRITE_ERROR, msg.header.address);
-            return;
-        }
-
         float new_position = *((float*)msg.payload);
         if (new_position < 0 || new_position > 100)
         {
@@ -127,13 +121,8 @@ namespace DispenserAppRegs
 
     void write_dispenser_config(msg_t &msg)
     {
-        if (msg.header.payload_type != reg_type_t::Float || msg.header.payload_length() != 3)
-        {
-            HarpCore::send_harp_reply(WRITE_ERROR, msg.header.address);
-            return;
-        }
-
-        float* config = reinterpret_cast<float*>(msg.payload);
+        float config[3];
+        std::memcpy(config, msg.payload, sizeof(config));
         if (config[0] <= 0 || config[1] < 0 || config[2] > 180)
         {
             HarpCore::send_harp_reply(WRITE_ERROR, msg.header.address);
